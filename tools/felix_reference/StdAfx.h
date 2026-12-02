@@ -1,0 +1,24 @@
+#pragma once
+// Minimal precompiled-header shim so Felix's matching sources build standalone (see build.bat).
+#define NOMINMAX
+#define _SILENCE_ALL_CXX17_DEPRECATION_WARNINGS
+#define _CRT_SECURE_NO_WARNINGS
+#include <windows.h>
+#include <process.h>
+#include <tchar.h>
+#include <crtdbg.h>
+#include <comdef.h>
+#include <atlbase.h>
+#include <atlstr.h>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <exception>
+#include <stdexcept>
+#include <boost/algorithm/string.hpp>
+#include <boost/regex.hpp>
+#include <boost/format.hpp>
+#include <boost/scoped_array.hpp>
+#include <boost/lexical_cast.hpp>

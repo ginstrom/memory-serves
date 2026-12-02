@@ -1,0 +1,1307 @@
+[
+ {
+  "name": "empty-both",
+  "a": "",
+  "b": "",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "",
+  "normalized_b": "",
+  "min_score": 0.0,
+  "score": 0,
+  "subscore": 0
+ },
+ {
+  "name": "empty-a",
+  "a": "",
+  "b": "abc",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "",
+  "normalized_b": "abc",
+  "min_score": 0.5,
+  "score": 0,
+  "subscore": 0
+ },
+ {
+  "name": "empty-b",
+  "a": "abc",
+  "b": "",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "abc",
+  "normalized_b": "",
+  "min_score": 0.5,
+  "score": 0,
+  "subscore": 0
+ },
+ {
+  "name": "identical-ascii",
+  "a": "hello world",
+  "b": "hello world",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "hello world",
+  "normalized_b": "hello world",
+  "min_score": 0.7,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "identical-japanese",
+  "a": "日本語のテキスト",
+  "b": "日本語のテキスト",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "日本語のテキスト",
+  "normalized_b": "日本語のテキスト",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "identical-min-1.0-one-off",
+  "a": "abcdefghij",
+  "b": "abcdefghiX",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "abcdefghij",
+  "normalized_b": "abcdefghiX",
+  "min_score": 1.0,
+  "score": 0,
+  "subscore": 0.9
+ },
+ {
+  "name": "edit-substitute-start",
+  "a": "cat sat",
+  "b": "bat sat",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "cat sat",
+  "normalized_b": "bat sat",
+  "min_score": 0.5,
+  "score": 0.857143,
+  "subscore": 0.857143
+ },
+ {
+  "name": "edit-substitute-middle",
+  "a": "abcdefghij",
+  "b": "abcdXfghij",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "abcdefghij",
+  "normalized_b": "abcdXfghij",
+  "min_score": 0.7,
+  "score": 0.9,
+  "subscore": 0.9
+ },
+ {
+  "name": "edit-substitute-end",
+  "a": "abcdefghij",
+  "b": "abcdefghiX",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "abcdefghij",
+  "normalized_b": "abcdefghiX",
+  "min_score": 0.7,
+  "score": 0.9,
+  "subscore": 0.9
+ },
+ {
+  "name": "edit-insert-middle",
+  "a": "abcdefghi",
+  "b": "abcdeXfghi",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "abcdefghi",
+  "normalized_b": "abcdeXfghi",
+  "min_score": 0.8,
+  "score": 0.9,
+  "subscore": 0.888889
+ },
+ {
+  "name": "edit-delete-start",
+  "a": "abcdefghij",
+  "b": "bcdefghij",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "abcdefghij",
+  "normalized_b": "bcdefghij",
+  "min_score": 0.8,
+  "score": 0.9,
+  "subscore": 0.9
+ },
+ {
+  "name": "edit-transpose",
+  "a": "abcd",
+  "b": "abdc",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "abcd",
+  "normalized_b": "abdc",
+  "min_score": 0.5,
+  "score": 0.5,
+  "subscore": 0.75
+ },
+ {
+  "name": "edit-single-char-a",
+  "a": "x",
+  "b": "abxcd",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "x",
+  "normalized_b": "abxcd",
+  "min_score": 0.0,
+  "score": 0.2,
+  "subscore": 1
+ },
+ {
+  "name": "edit-single-char-a-absent",
+  "a": "y",
+  "b": "abxcd",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "y",
+  "normalized_b": "abxcd",
+  "min_score": 0.0,
+  "score": 0,
+  "subscore": 0
+ },
+ {
+  "name": "sentence-three-edits-0.9",
+  "a": "The quick brown fox jumps over the lazy dog",
+  "b": "The quick brown cat jumps over the lazy dogs",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "The quick brown fox jumps over the lazy dog",
+  "normalized_b": "The quick brown cat jumps over the lazy dogs",
+  "min_score": 0.9,
+  "score": 0.909091,
+  "subscore": 0.930233
+ },
+ {
+  "name": "sentence-three-edits-0.8",
+  "a": "The quick brown fox jumps over the lazy dog",
+  "b": "The quick brown cat jumps over the lazy dogs",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "The quick brown fox jumps over the lazy dog",
+  "normalized_b": "The quick brown cat jumps over the lazy dogs",
+  "min_score": 0.8,
+  "score": 0.909091,
+  "subscore": 0.930233
+ },
+ {
+  "name": "sentence-unrelated-0.5",
+  "a": "The quick brown fox jumps over the lazy dog",
+  "b": "Lorem ipsum dolor sit amet, consectetur",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "The quick brown fox jumps over the lazy dog",
+  "normalized_b": "Lorem ipsum dolor sit amet, consectetur",
+  "min_score": 0.5,
+  "score": 0,
+  "subscore": 0.232558
+ },
+ {
+  "name": "length-filter-0.5-inside",
+  "a": "aaaaa",
+  "b": "aaaaaaaaaa",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "aaaaa",
+  "normalized_b": "aaaaaaaaaa",
+  "min_score": 0.5,
+  "score": 0.5,
+  "subscore": 1
+ },
+ {
+  "name": "length-filter-0.5-outside",
+  "a": "aaaa",
+  "b": "aaaaaaaaaa",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "aaaa",
+  "normalized_b": "aaaaaaaaaa",
+  "min_score": 0.5,
+  "score": 0,
+  "subscore": 1
+ },
+ {
+  "name": "length-filter-0.7-inside",
+  "a": "aaaaaaa",
+  "b": "aaaaaaaaaa",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "aaaaaaa",
+  "normalized_b": "aaaaaaaaaa",
+  "min_score": 0.7,
+  "score": 0.7,
+  "subscore": 1
+ },
+ {
+  "name": "length-filter-0.7-outside",
+  "a": "aaaaaa",
+  "b": "aaaaaaaaaa",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "aaaaaa",
+  "normalized_b": "aaaaaaaaaa",
+  "min_score": 0.7,
+  "score": 0,
+  "subscore": 1
+ },
+ {
+  "name": "length-filter-0.8-inside",
+  "a": "aaaaaaaa",
+  "b": "aaaaaaaaaa",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "aaaaaaaa",
+  "normalized_b": "aaaaaaaaaa",
+  "min_score": 0.8,
+  "score": 0.8,
+  "subscore": 1
+ },
+ {
+  "name": "length-filter-0.8-outside",
+  "a": "aaaaaaa",
+  "b": "aaaaaaaaaa",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "aaaaaaa",
+  "normalized_b": "aaaaaaaaaa",
+  "min_score": 0.8,
+  "score": 0,
+  "subscore": 1
+ },
+ {
+  "name": "length-filter-1.0-inside",
+  "a": "aaaaaaaaaa",
+  "b": "aaaaaaaaaa",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "aaaaaaaaaa",
+  "normalized_b": "aaaaaaaaaa",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "length-filter-1.0-outside",
+  "a": "aaaaaaaaa",
+  "b": "aaaaaaaaaa",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "aaaaaaaaa",
+  "normalized_b": "aaaaaaaaaa",
+  "min_score": 1.0,
+  "score": 0,
+  "subscore": 1
+ },
+ {
+  "name": "length-filter-0.57-double-truncation",
+  "a": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "b": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "normalized_b": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "min_score": 0.57,
+  "score": 0.56,
+  "subscore": 1
+ },
+ {
+  "name": "length-filter-0.57-outside",
+  "a": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "b": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "normalized_b": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "min_score": 0.57,
+  "score": 0,
+  "subscore": 1
+ },
+ {
+  "name": "maxalike-rejects",
+  "a": "abcdefghij",
+  "b": "klmnopqrst",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "abcdefghij",
+  "normalized_b": "klmnopqrst",
+  "min_score": 0.5,
+  "score": 0,
+  "subscore": 0
+ },
+ {
+  "name": "maxalike-rejects-partial",
+  "a": "abcdefghij",
+  "b": "abcdeklmno",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "abcdefghij",
+  "normalized_b": "abcdeklmno",
+  "min_score": 0.7,
+  "score": 0,
+  "subscore": 0.5
+ },
+ {
+  "name": "maxalike-passes-anagram-0.7",
+  "a": "abcdefghij",
+  "b": "jihgfedcba",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "abcdefghij",
+  "normalized_b": "jihgfedcba",
+  "min_score": 0.7,
+  "score": 0,
+  "subscore": 0.1
+ },
+ {
+  "name": "maxalike-passes-anagram-0.0",
+  "a": "abcdefghij",
+  "b": "jihgfedcba",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "abcdefghij",
+  "normalized_b": "jihgfedcba",
+  "min_score": 0.0,
+  "score": 0,
+  "subscore": 0.1
+ },
+ {
+  "name": "early-exit-taken",
+  "a": "caacab",
+  "b": "cadacd",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "caacab",
+  "normalized_b": "cadacd",
+  "min_score": 0.7,
+  "score": 0,
+  "subscore": 0.5
+ },
+ {
+  "name": "early-exit-not-taken-below-min",
+  "a": "cdbabcba",
+  "b": "caccbcbcbb",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "cdbabcba",
+  "normalized_b": "caccbcbcbb",
+  "min_score": 0.6,
+  "score": 0.5,
+  "subscore": 0.625
+ },
+ {
+  "name": "below-min-single-unit-after-trim",
+  "a": "ab",
+  "b": "bba",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "ab",
+  "normalized_b": "bba",
+  "min_score": 0.8,
+  "score": 0.333333,
+  "subscore": 0.5
+ },
+ {
+  "name": "hira-off",
+  "a": "ひらがなテキスト",
+  "b": "ヒラガナテキスト",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "ひらがなテキスト",
+  "normalized_b": "ヒラガナテキスト",
+  "min_score": 0.5,
+  "score": 0.5,
+  "subscore": 0.5
+ },
+ {
+  "name": "hira-on",
+  "a": "ひらがなテキスト",
+  "b": "ヒラガナテキスト",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": true
+  },
+  "normalized_a": "ヒラガナテキスト",
+  "normalized_b": "ヒラガナテキスト",
+  "min_score": 0.5,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "hira-on-mixed-long-vowel",
+  "a": "ぴーす",
+  "b": "ピース",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": true
+  },
+  "normalized_a": "ピース",
+  "normalized_b": "ピース",
+  "min_score": 0.7,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "hira-on-iteration-marks",
+  "a": "ゝゞゟ",
+  "b": "ヽヾヿ",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": true
+  },
+  "normalized_a": "ヽヾヿ",
+  "normalized_b": "ヽヾヿ",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "hira-katakana-unchanged",
+  "a": "カタカナ",
+  "b": "カタカナ",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": true
+  },
+  "normalized_a": "カタカナ",
+  "normalized_b": "カタカナ",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "width-off",
+  "a": "ＡＢＣ１２３",
+  "b": "ABC123",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "ＡＢＣ１２３",
+  "normalized_b": "ABC123",
+  "min_score": 0.5,
+  "score": 0,
+  "subscore": 0
+ },
+ {
+  "name": "width-on",
+  "a": "ＡＢＣ１２３",
+  "b": "ABC123",
+  "flags": {
+   "case": false,
+   "width": true,
+   "hira": false
+  },
+  "normalized_a": "ABC123",
+  "normalized_b": "ABC123",
+  "min_score": 0.5,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "width-z-quirk",
+  "a": "ＸＹＺ",
+  "b": "XYZ",
+  "flags": {
+   "case": false,
+   "width": true,
+   "hira": false
+  },
+  "normalized_a": "XYＺ",
+  "normalized_b": "XYZ",
+  "min_score": 0.5,
+  "score": 0.666667,
+  "subscore": 0.666667
+ },
+ {
+  "name": "width-z-lower-quirk",
+  "a": "ｘｙｚ",
+  "b": "xyz",
+  "flags": {
+   "case": false,
+   "width": true,
+   "hira": false
+  },
+  "normalized_a": "xyｚ",
+  "normalized_b": "xyz",
+  "min_score": 0.5,
+  "score": 0.666667,
+  "subscore": 0.666667
+ },
+ {
+  "name": "width-z-with-case",
+  "a": "ＸＹＺ",
+  "b": "xyz",
+  "flags": {
+   "case": true,
+   "width": true,
+   "hira": false
+  },
+  "normalized_a": "xyｚ",
+  "normalized_b": "xyz",
+  "min_score": 0.5,
+  "score": 0.666667,
+  "subscore": 0.666667
+ },
+ {
+  "name": "width-punctuation",
+  "a": "１，０００．５！（ｙｅｓ）",
+  "b": "1,000.5!(yes)",
+  "flags": {
+   "case": false,
+   "width": true,
+   "hira": false
+  },
+  "normalized_a": "1,000.5!(yes)",
+  "normalized_b": "1,000.5!(yes)",
+  "min_score": 0.8,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "width-halfwidth-kana-voiced",
+  "a": "ｶﾞｷﾞｸﾞ",
+  "b": "ガギグ",
+  "flags": {
+   "case": false,
+   "width": true,
+   "hira": false
+  },
+  "normalized_a": "ガギグ",
+  "normalized_b": "ガギグ",
+  "min_score": 0.8,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "width-halfwidth-kana-semi-voiced",
+  "a": "ﾊﾟﾋﾟﾌﾞ",
+  "b": "パピブ",
+  "flags": {
+   "case": false,
+   "width": true,
+   "hira": false
+  },
+  "normalized_a": "パピブ",
+  "normalized_b": "パピブ",
+  "min_score": 0.8,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "width-halfwidth-vu-not-combined",
+  "a": "ｳﾞｧ",
+  "b": "ヴァ",
+  "flags": {
+   "case": false,
+   "width": true,
+   "hira": false
+  },
+  "normalized_a": "ウﾞァ",
+  "normalized_b": "ヴァ",
+  "min_score": 0.5,
+  "score": 0.333333,
+  "subscore": 0.333333
+ },
+ {
+  "name": "width-halfwidth-kana-plain",
+  "a": "ｱｲｳｴｵ",
+  "b": "アイウエオ",
+  "flags": {
+   "case": false,
+   "width": true,
+   "hira": false
+  },
+  "normalized_a": "アイウエオ",
+  "normalized_b": "アイウエオ",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "case-off",
+  "a": "Hello WORLD",
+  "b": "hello world",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "Hello WORLD",
+  "normalized_b": "hello world",
+  "min_score": 0.5,
+  "score": 0.454545,
+  "subscore": 0.454545
+ },
+ {
+  "name": "case-on",
+  "a": "Hello WORLD",
+  "b": "hello world",
+  "flags": {
+   "case": true,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "hello world",
+  "normalized_b": "hello world",
+  "min_score": 0.5,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "case-latin1-unchanged",
+  "a": "ÄÖÜ Straße",
+  "b": "äöü straße",
+  "flags": {
+   "case": true,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "ÄÖÜ straße",
+  "normalized_b": "äöü straße",
+  "min_score": 0.5,
+  "score": 0.7,
+  "subscore": 0.7
+ },
+ {
+  "name": "case-latin-extended",
+  "a": "ĀĒĪŌŪ",
+  "b": "āēīōū",
+  "flags": {
+   "case": true,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "āēīōū",
+  "normalized_b": "āēīōū",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "case-greek",
+  "a": "ΑΒΓΔ",
+  "b": "αβγδ",
+  "flags": {
+   "case": true,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "αβγδ",
+  "normalized_b": "αβγδ",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "case-cyrillic",
+  "a": "ДОМ",
+  "b": "дом",
+  "flags": {
+   "case": true,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "дом",
+  "normalized_b": "дом",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "case-fullwidth-only",
+  "a": "ＡＢＣ",
+  "b": "ａｂｃ",
+  "flags": {
+   "case": true,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "ａｂｃ",
+  "normalized_b": "ａｂｃ",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "tags-bold",
+  "a": "<b>bold</b> text",
+  "b": "bold text",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "bold text",
+  "normalized_b": "bold text",
+  "min_score": 0.9,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "tags-BR",
+  "a": "line<BR>break",
+  "b": "line\nbreak",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "line\nbreak",
+  "normalized_b": "line\nbreak",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "tags-br-slash",
+  "a": "line<br />break",
+  "b": "line\nbreak",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "line\nbreak",
+  "normalized_b": "line\nbreak",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "tags-font",
+  "a": "<font color=\"red\">red</font> alert",
+  "b": "red alert",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "red alert",
+  "normalized_b": "red alert",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "tags-not-a-tag",
+  "a": "a < b and c > d",
+  "b": "a  d",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "a < b and c > d",
+  "normalized_b": "a  d",
+  "min_score": 0.0,
+  "score": 0.266667,
+  "subscore": 0.266667
+ },
+ {
+  "name": "tags-japanese-name",
+  "a": "x<あ>y",
+  "b": "xy",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "xy",
+  "normalized_b": "xy",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "tags-double-open",
+  "a": "x<<y>z",
+  "b": "x<z",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "x<z",
+  "normalized_b": "x<z",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "entity-amp",
+  "a": "Tom &amp; Jerry",
+  "b": "Tom & Jerry",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "Tom & Jerry",
+  "normalized_b": "Tom & Jerry",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "entity-lt-gt-survive-tag-strip",
+  "a": "&lt;b&gt;x&lt;/b&gt;",
+  "b": "<b>x</b>",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "<b>x</b>",
+  "normalized_b": "x",
+  "min_score": 1.0,
+  "score": 0,
+  "subscore": 0.125
+ },
+ {
+  "name": "entity-hex",
+  "a": "&#x3042;いう",
+  "b": "あいう",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "あいう",
+  "normalized_b": "あいう",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "entity-decimal",
+  "a": "&#12354;いう",
+  "b": "あいう",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "あいう",
+  "normalized_b": "あいう",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "entity-unknown",
+  "a": "&foo; bar",
+  "b": "&foo; bar",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "&foo; bar",
+  "normalized_b": "&foo; bar",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "entity-no-semicolon",
+  "a": "a &amp b",
+  "b": "a & b",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "a & b",
+  "normalized_b": "a & b",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "entity-bare-ampersand",
+  "a": "AT&T",
+  "b": "AT&T",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "AT&T",
+  "normalized_b": "AT&T",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "entity-nbsp-cent",
+  "a": "5&nbsp;&cent;",
+  "b": "5 ¢",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "5 ¢",
+  "normalized_b": "5 ¢",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "entity-surrogate-pair",
+  "a": "&#xD842;&#xDFB7;野家",
+  "b": "𠮷野家",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "𠮷野家",
+  "normalized_b": "𠮷野家",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "entity-hex-0x-prefix",
+  "a": "&#x0x41;BC",
+  "b": "ABC",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "ABC",
+  "normalized_b": "ABC",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "entity-drops-combining-mark-after-semicolon",
+  "a": "e&amp;́x",
+  "b": "e&x",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "e&x",
+  "normalized_b": "e&x",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "entity-drops-combining-mark-after-ampersand",
+  "a": "&́amp;x",
+  "b": "&x",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "&x",
+  "normalized_b": "&x",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "astral-vs-bmp",
+  "a": "𠮷野家",
+  "b": "吉野家",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "𠮷野家",
+  "normalized_b": "吉野家",
+  "min_score": 0.5,
+  "score": 0.5,
+  "subscore": 0.5
+ },
+ {
+  "name": "astral-identical",
+  "a": "𠮷野家",
+  "b": "𠮷野家",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "𠮷野家",
+  "normalized_b": "𠮷野家",
+  "min_score": 1.0,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "astral-emoji-edit",
+  "a": "ok 😀 good",
+  "b": "ok 😁 good",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "ok 😀 good",
+  "normalized_b": "ok 😁 good",
+  "min_score": 0.8,
+  "score": 0.9,
+  "subscore": 0.9
+ },
+ {
+  "name": "gloss-simple-2x",
+  "a": "foo",
+  "b": "I luv foo!",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "foo",
+  "normalized_b": "I luv foo!",
+  "min_score": 1.0,
+  "score": 0,
+  "subscore": 1
+ },
+ {
+  "name": "gloss-mixed-2x",
+  "a": "cmyk分解",
+  "b": "this has cmyk分解 inside",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "cmyk分解",
+  "normalized_b": "this has cmyk分解 inside",
+  "min_score": 1.0,
+  "score": 0,
+  "subscore": 1
+ },
+ {
+  "name": "gloss-mixed-70-2x",
+  "a": "cmyk分解",
+  "b": "this has cmyk分解 inside",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "cmyk分解",
+  "normalized_b": "this has cmyk分解 inside",
+  "min_score": 0.7,
+  "score": 0,
+  "subscore": 1
+ },
+ {
+  "name": "gloss-near",
+  "a": "cmyk分界",
+  "b": "this has cmyk分解 inside",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "cmyk分界",
+  "normalized_b": "this has cmyk分解 inside",
+  "min_score": 0.7,
+  "score": 0,
+  "subscore": 0.833333
+ },
+ {
+  "name": "gloss-absent",
+  "a": "xyz",
+  "b": "abc def",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "xyz",
+  "normalized_b": "abc def",
+  "min_score": 0.5,
+  "score": 0,
+  "subscore": 0
+ },
+ {
+  "name": "gloss-entry-longer",
+  "a": "abcdef",
+  "b": "abc",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "abcdef",
+  "normalized_b": "abc",
+  "min_score": 0.5,
+  "score": 0.5,
+  "subscore": 0.5
+ },
+ {
+  "name": "gloss-astral-term",
+  "a": "𠮷",
+  "b": "the 𠮷 shop",
+  "flags": {
+   "case": false,
+   "width": false,
+   "hira": false
+  },
+  "normalized_a": "𠮷",
+  "normalized_b": "the 𠮷 shop",
+  "min_score": 1.0,
+  "score": 0,
+  "subscore": 1
+ },
+ {
+  "name": "all-flags",
+  "a": "<b>ＴＥＳＴ</b> ひらがな",
+  "b": "test ヒラガナ",
+  "flags": {
+   "case": true,
+   "width": true,
+   "hira": true
+  },
+  "normalized_a": "test ヒラガナ",
+  "normalized_b": "test ヒラガナ",
+  "min_score": 0.8,
+  "score": 1,
+  "subscore": 1
+ },
+ {
+  "name": "all-flags-halfwidth",
+  "a": "ﾃｽﾄ ＤＡＴＡ",
+  "b": "てすと data",
+  "flags": {
+   "case": true,
+   "width": true,
+   "hira": true
+  },
+  "normalized_a": "テスト data",
+  "normalized_b": "テスト data",
+  "min_score": 0.8,
+  "score": 1,
+  "subscore": 1
+ }
+]

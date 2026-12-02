@@ -12,7 +12,7 @@ import importlib.machinery
 import sys
 import types
 
-PLACEHOLDER_ROOTS = ("memoryserves_2x", "edist", "normalizer", "lxml", "sqlalchemy", "wx")
+PLACEHOLDER_ROOTS = ("memoryserves_2x", "lxml", "sqlalchemy", "wx")
 
 
 class Placeholder:
