@@ -453,6 +453,77 @@ def test_a_token_revoked_during_a_lookup_stays_revoked(store, ryan):
     assert len(tokens) == 0
 
 
+class GatedStore:
+    """Delegates to a Store; ``get_user`` waits until ``parties`` lookups are all reading."""
+
+    def __init__(self, store, parties):
+        self._store = store
+        self._gate = threading.Barrier(parties, timeout=10)
+
+    def get_user(self, id):
+        self._gate.wait()
+        return self._store.get_user(id)
+
+
+def test_concurrent_lookups_of_one_token_all_find_the_user(store, ryan):
+    """Review round 1: the slower of two lookups saw the faster one's slid entry and gave None."""
+    tokens = TokenStore(GatedStore(store, 2))
+    token = tokens.issue(ryan)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(tokens.lookup(token))) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert [r and r.name for r in results] == ["ryan", "ryan"]
+    assert len(tokens) == 1
+
+
+class ExpiringStore:
+    """Delegates to a Store; moves the clock past the token's expiry while the user is read."""
+
+    def __init__(self, store, clock):
+        self._store, self._clock = store, clock
+
+    def get_user(self, id):
+        self._clock.advance(13)
+        return self._store.get_user(id)
+
+
+def test_a_token_that_expires_during_a_lookup_is_not_refreshed(store, ryan, clock):
+    tokens = TokenStore(ExpiringStore(store, clock), clock=clock)
+    token = tokens.issue(ryan)
+    assert tokens.lookup(token) is None
+    assert len(tokens) == 0
+
+
+def test_issue_holds_the_lock_while_it_purges_and_adds(store, ryan):
+    """The clock is read inside the lock: block it in one issue(), and a second must wait."""
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    def clock():
+        calls.append(None)
+        if len(calls) == 1:
+            entered.set()
+            assert release.wait(10)
+        return 0.0
+
+    tokens = TokenStore(store, clock=clock)
+    first = threading.Thread(target=tokens.issue, args=(ryan,))
+    second = threading.Thread(target=tokens.issue, args=(ryan,))
+    first.start()
+    assert entered.wait(10)
+    second.start()
+    second.join(0.3)
+    blocked = second.is_alive()
+    release.set()
+    first.join()
+    second.join()
+    assert blocked, "a second issue() ran while the first held the lock"
+    assert len(tokens) == 2
+
+
 def test_a_role_change_shows_on_the_next_lookup(tokens, store, ryan):
     token = tokens.issue(ryan)
     store.update_user(ryan.id, {"role": "guest"})

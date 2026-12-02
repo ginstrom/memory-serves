@@ -196,12 +196,17 @@ class TokenStore:
                 return None
         user = self._store.get_user(user_id)  # outside the lock: a store read can wait on a writer
         with self._lock:
-            if self._tokens.get(token) is not entry:
-                return None  # revoked (or expired and purged) while the store was read
-            if user is None or user.name != name:
+            # Another lookup of this token may have slid its expiry meanwhile, so check that the
+            # token is still held and unexpired, not that the entry is unchanged. A token's user
+            # id and name never change, and a revoked token is never issued again.
+            current = self._tokens.get(token)
+            if current is None:
+                return None  # revoked, or expired and purged, while the store was read
+            now = self._clock()
+            if now >= current[2] or user is None or user.name != name:
                 del self._tokens[token]
                 return None
-            self._tokens[token] = (user_id, name, self._clock() + self._ttl)
+            self._tokens[token] = (user_id, name, now + self._ttl)
         return user
 
     def revoke(self, token: str | None) -> None:
