@@ -8,7 +8,10 @@ survives a crash. Reads don't take the write lock.
 Record keys are ``(source, trans)``, or ``source`` alone while the setting
 ``one_trans_per_source`` is on. They are checked here, under the write lock, not by a SQL
 constraint, because the mode can change at runtime. Keys compare the raw text (case- and
-whitespace-sensitive); the normalized forms are only for matching.
+whitespace-sensitive); the normalized forms are only for matching. The schema has no index on
+``source``, so each Store keeps a per-memory index of record ids by key hash (built on the first
+write to the memory, used and updated only under the write lock) and confirms each candidate
+against its row.
 
 The match cache holds ``(record_id, source_cmp, trans_cmp)`` per memory, built on first use and
 updated after every committed record write. It has its own lock, which a writer takes only after
@@ -298,6 +301,7 @@ class Store:
             connections, self._connections = self._connections, []
         for con in connections:
             con.close()
+        self._keys.clear()
         with self._cache_lock:
             self._caches.clear()
 
