@@ -224,10 +224,13 @@ def _gloss_hits(query, accept):
 
 def test_2x_gloss_simple():
     assert _gloss_hits("I luv foo!", lambda s, q: s in q) == ["foo"]
+    assert _gloss_hits("I luv foo!", lambda s, q: matching.subscore(s, q, 1.0) == 1.0) == ["foo"]
 
 
 def test_2x_gloss_mixed():
-    assert _gloss_hits("this has cmyk分解 inside", lambda s, q: s in q) == ["cmyk分解"]
+    query = "this has cmyk分解 inside"
+    assert _gloss_hits(query, lambda s, q: s in q) == ["cmyk分解"]
+    assert _gloss_hits(query, lambda s, q: matching.subscore(s, q, 1.0) == 1.0) == ["cmyk分解"]
 
 
 def test_2x_gloss_mixed_70():
