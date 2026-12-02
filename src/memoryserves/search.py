@@ -21,8 +21,8 @@ from typing import Any, NamedTuple
 
 from memoryserves import settings
 from memoryserves.matching import _strip_tags as strip
-from memoryserves.model import Record, make_key_both, make_key_source, utc_now
-from memoryserves.store import KeyConflict, Store
+from memoryserves.model import Record, utc_now
+from memoryserves.store import Store
 
 # strip: 2.x normalizer.strip, which removes tags only.
 PAGE_SIZE = 20  # The number of records per page
@@ -369,18 +369,7 @@ def _write_replacement(store: Store, found: Record, result: Record) -> bool:
     del fields["id"], fields["memory_id"]
     if found.last_modified == result.last_modified:
         fields["last_modified"] = utc_now()
-    try:
-        store.update_record(found.memory_id, found.id, fields)
-        return False
-    except KeyConflict:
-        if store.get_setting("one_trans_per_source"):
-            key, make_key = make_key_source(result), make_key_source
-        else:
-            key, make_key = make_key_both(result), make_key_both
-        for dup in store.find_records(found.memory_id, lambda r: r.id != found.id and make_key(r) == key, None):
-            store.delete_record(found.memory_id, dup.id)
-        store.update_record(found.memory_id, found.id, fields)
-        return True
+    return store.update_record_replacing(found.memory_id, found.id, fields)[1]
 
 
 def replace_record(

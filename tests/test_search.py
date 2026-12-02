@@ -2,7 +2,10 @@
 
 from datetime import UTC, datetime
 
+import pytest
+
 from memoryserves import search
+from memoryserves.store import Store
 
 
 def test_search_uses_the_stores_normalize_settings(store):
@@ -51,3 +54,29 @@ def test_do_replacement_does_not_change_the_found_record(store):
     result = search.do_replacement({"found": rec, "replacefrom": "foo", "replaceto": "baz"})
     assert (rec.source, result.source, result.id) == ("foo", "baz", rec.id)
     assert store.get_record(mem.id, rec.id) == rec
+
+
+def test_replace_over_a_duplicate_is_one_transaction(store, monkeypatch):
+    mem = store.create_memory({"name": "m", "memtype": "m"})
+    found, _ = store.upsert_record(mem.id, {"source": "foo", "trans": "x"})
+    dup, _ = store.upsert_record(mem.id, {"source": "baz", "trans": "x"})
+
+    def crash(*args, **kwargs):
+        raise RuntimeError("crash")
+
+    monkeypatch.setattr(Store, "_set_record", crash)
+    with pytest.raises(RuntimeError):
+        search.replace_record(store, mem.id, found.id, "foo", "baz")
+    monkeypatch.undo()
+    assert store.get_record(mem.id, dup.id) == dup
+    assert store.get_record(mem.id, found.id) == found
+
+
+def test_replace_over_a_duplicate_replaces_it(store):
+    mem = store.create_memory({"name": "m", "memtype": "m"})
+    found, _ = store.upsert_record(mem.id, {"source": "foo", "trans": "x"})
+    dup, _ = store.upsert_record(mem.id, {"source": "baz", "trans": "x"})
+    stored, duplicate = search.replace_record(store, mem.id, found.id, "foo", "baz")
+    assert duplicate and stored.id == found.id and stored.source == "baz"
+    assert store.get_record(mem.id, dup.id) is None
+    assert [e[0] for e in store.match_entries(mem.id)] == [found.id]

@@ -6,12 +6,11 @@ runs one ``BEGIN IMMEDIATE`` transaction and commits before it returns, so an ac
 survives a crash. Reads don't take the write lock.
 
 Record keys are ``(source, trans)``, or ``source`` alone while the setting
-``one_trans_per_source`` is on. They are checked here, under the write lock, not by a SQL
-constraint, because the mode can change at runtime. Keys compare the raw text (case- and
-whitespace-sensitive); the normalized forms are only for matching. The schema has no index on
-``source``, so each Store keeps a per-memory index of record ids by key hash (built on the first
-write to the memory, used and updated only under the write lock) and confirms each candidate
-against its row.
+``one_trans_per_source`` is on. They are checked here, inside the writer's transaction, not by a
+SQL constraint, because the mode can change at runtime. Keys compare the raw text (case- and
+whitespace-sensitive); the normalized forms are only for matching. Lookups use the
+``records_key`` index on ``(memory_id, source)``. Because the check reads the database inside a
+``BEGIN IMMEDIATE`` transaction, it also holds for writes made through another Store or process.
 
 The match cache holds ``(record_id, source_cmp, trans_cmp)`` per memory, built on first use and
 updated after every committed record write. It has its own lock, which a writer takes only after
@@ -49,11 +48,11 @@ __all__ = ["KeyConflict", "NotFound", "Store"]
 
 SCHEMA_VERSION = 1
 
-# Design 5.2.2, exactly.
+# Design 5.2.2 (with the maintainer's 2026-12-02 changes: memories AUTOINCREMENT, records_key).
 _SCHEMA = (
     "CREATE TABLE schema_version (version INTEGER NOT NULL)",
     """CREATE TABLE memories (
-  id INTEGER PRIMARY KEY, name TEXT NOT NULL, memtype TEXT NOT NULL CHECK (memtype IN ('m','g')),
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, memtype TEXT NOT NULL CHECK (memtype IN ('m','g')),
   creator TEXT, created_on TEXT, client TEXT, source_language TEXT, target_language TEXT,
   notes TEXT, modified_by TEXT, modified_on TEXT)""",
     """CREATE TABLE records (
@@ -63,6 +62,7 @@ _SCHEMA = (
   reliability INTEGER NOT NULL DEFAULT 0, validated INTEGER NOT NULL DEFAULT 0,
   ref_count INTEGER NOT NULL DEFAULT 0)""",
     "CREATE INDEX records_memory ON records(memory_id)",
+    "CREATE INDEX records_key ON records(memory_id, source)",
     """CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, role TEXT NOT NULL,
   password_hash TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '')""",
     "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
@@ -101,8 +101,9 @@ DELETE FROM records WHERE id IN (
 
 MatchEntry = tuple[int, str, str]
 
-# One process-wide write lock (C2). The app opens one Store per data file; the key index and
-# match cache of a Store don't see writes made through another Store on the same file.
+# One process-wide write lock (C2): it serialises this process's writers, so they queue here
+# rather than on SQLite's busy timeout. The app opens one Store per data file; a Store's match
+# cache doesn't see writes made through another Store on the same file (key checks do).
 _WRITE_LOCK = threading.Lock()
 
 
@@ -226,40 +227,6 @@ def _row_user(row) -> User:
     return User(*(_dec(value) for value in row))
 
 
-def _key_hash(*parts: str) -> int:
-    return hash(parts)
-
-
-class _KeyIndex:
-    """Record ids of one memory by the hash of their key, for both key modes.
-
-    Only the write lock's holder uses it; a lookup confirms each candidate against the row.
-    """
-
-    __slots__ = ("pairs", "sources")
-
-    def __init__(self):
-        self.pairs: dict[int, set[int]] = {}
-        self.sources: dict[int, set[int]] = {}
-
-    def add(self, record_id: int, source: str, trans: str) -> None:
-        self.pairs.setdefault(_key_hash(source, trans), set()).add(record_id)
-        self.sources.setdefault(_key_hash(source), set()).add(record_id)
-
-    def remove(self, record_id: int, source: str, trans: str) -> None:
-        for table, key in ((self.pairs, _key_hash(source, trans)), (self.sources, _key_hash(source))):
-            ids = table.get(key)
-            if ids is not None:
-                ids.discard(record_id)
-                if not ids:
-                    del table[key]
-
-    def candidates(self, source: str, trans: str, one_trans: bool) -> list[int]:
-        if one_trans:
-            return sorted(self.sources.get(_key_hash(source), ()))
-        return sorted(self.pairs.get(_key_hash(source, trans), ()))
-
-
 class _MatchCache:
     __slots__ = ("entries", "snapshot")
 
@@ -275,7 +242,6 @@ class Store:
         self._path = Path(path)
         self._local = threading.local()
         self._lock = _WRITE_LOCK
-        self._keys: dict[int, _KeyIndex] = {}  # used only under the write lock
         self._connections: list[sqlite3.Connection] = []
         self._connections_lock = threading.Lock()
         self._cache_lock = threading.Lock()
@@ -301,7 +267,6 @@ class Store:
             connections, self._connections = self._connections, []
         for con in connections:
             con.close()
-        self._keys.clear()
         with self._cache_lock:
             self._caches.clear()
 
@@ -412,12 +377,7 @@ class Store:
     def delete_memory(self, id: int) -> bool:
         def delete(con):
             deleted = con.execute("DELETE FROM memories WHERE id = ?", (id,)).rowcount > 0
-
-            def after_commit():
-                self._keys.pop(id, None)
-                self._cache_drop_memory(id)
-
-            return deleted, after_commit
+            return deleted, lambda: self._cache_drop_memory(id)
 
         return self._write(delete)
 
@@ -466,42 +426,31 @@ class Store:
         row = con.execute("SELECT value FROM settings WHERE key = 'one_trans_per_source'").fetchone()
         return bool(json.loads(row[0])) if row else prefs.DEFAULTS["one_trans_per_source"]
 
-    def _key_index(self, con, memory_id: int) -> _KeyIndex:
-        # Called under the write lock, inside the writer's transaction.
-        index = self._keys.get(memory_id)
-        if index is None:
-            index = _KeyIndex()
-            for record_id, source, trans in con.execute(
-                "SELECT id, source, trans FROM records WHERE memory_id = ?", (memory_id,)
-            ):
-                index.add(record_id, _dec(source), _dec(trans))
-            self._keys[memory_id] = index
-        return index
+    def _key_owners(self, con, memory_id: int, source: str, trans: str) -> list[int]:
+        """Ids in the memory with this key (``source`` alone in one-trans mode), lowest first."""
+        if self._one_trans(con):
+            rows = con.execute(
+                "SELECT id FROM records WHERE memory_id = ? AND source = ? ORDER BY id", (memory_id, _enc(source))
+            )
+        else:
+            rows = con.execute(
+                "SELECT id FROM records WHERE memory_id = ? AND source = ? AND trans = ? ORDER BY id",
+                (memory_id, _enc(source), _enc(trans)),
+            )
+        return [row[0] for row in rows]
 
     def _find_key(self, con, memory_id: int, source: str, trans: str) -> int | None:
-        """The lowest id in the memory with this key (``source`` alone in one-trans mode)."""
-        one_trans = self._one_trans(con)
-        for record_id in self._key_index(con, memory_id).candidates(source, trans, one_trans):
-            row = con.execute("SELECT source, trans FROM records WHERE id = ?", (record_id,)).fetchone()
-            if row and _dec(row[0]) == source and (one_trans or _dec(row[1]) == trans):
-                return record_id
-        return None
+        """The lowest id in the memory with this key."""
+        owners = self._key_owners(con, memory_id, source, trans)
+        return owners[0] if owners else None
 
-    def _rekey(self, memory_id: int, old: Record | None, new: Record | None) -> None:
-        index = self._keys.get(memory_id)
-        if index is not None:
-            if old is not None:
-                index.remove(old.id, old.source, old.trans)
-            if new is not None:
-                index.add(new.id, new.source, new.trans)
-
-    def _after_record_write(self, memory_id: int, old: Record | None, new: Record | None):
+    def _after_record_write(self, memory_id: int, old: Iterable[Record], new: Record | None):
         def after_commit():
-            self._rekey(memory_id, old, new)
+            for record in old:
+                if new is None or record.id != new.id:
+                    self._cache_drop_record(memory_id, record.id)
             if new is not None:
                 self._cache_put(new)
-            elif old is not None:
-                self._cache_drop_record(memory_id, old.id)
 
         return after_commit
 
@@ -523,9 +472,7 @@ class Store:
             if not con.execute("SELECT 1 FROM memories WHERE id = ?", (memory_id,)).fetchone():
                 raise NotFound(f"memory {memory_id}")
             existing = self._find_key(con, memory_id, source, trans)
-            old = None
             if existing is not None:
-                old = self._read_record(con, memory_id, existing)
                 values.setdefault("last_modified", format_time(utc_now()))
                 self._set_record(con, existing, values)
                 record_id, created = existing, False
@@ -541,12 +488,23 @@ class Store:
                 )
                 record_id, created = cur.lastrowid, True
             record = self._read_record(con, memory_id, record_id)
-            return (record, created), self._after_record_write(memory_id, old, record)
+            return (record, created), self._after_record_write(memory_id, (), record)
 
         return self._write(upsert)
 
     def update_record(self, memory_id: int, record_id: int, fields: dict) -> Record:
         """Change a record. ``NotFound`` if missing; ``KeyConflict`` if its new key is taken."""
+        return self._update_record(memory_id, record_id, fields, replace_duplicates=False)[0]
+
+    def update_record_replacing(self, memory_id: int, record_id: int, fields: dict) -> tuple[Record, bool]:
+        """Like ``update_record``, but records that already have the new key are deleted in the
+        same transaction. Returns ``(record, True if any were deleted)``. Extra to C2, for
+        search and replace."""
+        return self._update_record(memory_id, record_id, fields, replace_duplicates=True)
+
+    def _update_record(
+        self, memory_id: int, record_id: int, fields: dict, *, replace_duplicates: bool
+    ) -> tuple[Record, bool]:
         values = _record_values(fields)
 
         def update(con):
@@ -556,13 +514,17 @@ class Store:
             source = values.get("source", current.source)
             trans = values.get("trans", current.trans)
             _check_key(source, trans)
-            owner = self._find_key(con, memory_id, source, trans)
-            if owner is not None and owner != record_id:
-                raise KeyConflict(f"record {owner} already has that key")
+            owners = [i for i in self._key_owners(con, memory_id, source, trans) if i != record_id]
+            if owners and not replace_duplicates:
+                raise KeyConflict(f"record {owners[0]} already has that key")
+            dropped = [current]
+            for owner in owners:
+                dropped.append(self._read_record(con, memory_id, owner))
+                con.execute("DELETE FROM records WHERE id = ?", (owner,))
             values.setdefault("last_modified", format_time(utc_now()))
             self._set_record(con, record_id, values)
             record = self._read_record(con, memory_id, record_id)
-            return record, self._after_record_write(memory_id, current, record)
+            return (record, bool(owners)), self._after_record_write(memory_id, dropped, record)
 
         return self._write(update)
 
@@ -572,7 +534,7 @@ class Store:
             if old is None:
                 return False, None
             con.execute("DELETE FROM records WHERE id = ?", (record_id,))
-            return True, self._after_record_write(memory_id, old, None)
+            return True, self._after_record_write(memory_id, (old,), None)
 
         return self._write(delete)
 
@@ -607,9 +569,8 @@ class Store:
         return cache
 
     def _forget_records(self) -> None:
-        """After a write that changed many records or the normalization: drop the key indexes
-        and the match caches (called under the write lock)."""
-        self._keys.clear()
+        """After a write that changed many records or the normalization: drop the match caches
+        (called under the write lock)."""
         self.rebuild_match_cache()
 
     def rebuild_match_cache(self) -> None:
@@ -760,7 +721,7 @@ class Store:
 
         Items are C2 dataclasses or dicts with their fields. Record keys must be unique under
         the loaded ``one_trans_per_source`` setting (``KeyConflict`` otherwise). The records
-        AUTOINCREMENT sequence ends at the highest loaded id, so new records get higher ids.
+        and memories AUTOINCREMENT sequences end at the highest loaded ids, so new ones get higher ids.
         """
         memories = [_as_dict(m) for m in memories]
         records = [_as_dict(r) for r in records]

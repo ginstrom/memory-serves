@@ -95,7 +95,7 @@ def test_bench_match_cache(tmp_path):
     print(f"first match_entries build: {build_s:.2f} s")
     print(f"scan (score >= {MIN_SCORE}, {QUERIES} queries): p50 {ms(statistics.median(scans))}, "
           f"p95 {ms(pct(scans, 0.95))}, max {ms(max(scans))}; hits per query median {statistics.median(hits)}")
-    print(f"first upsert (builds the key index): {ms(new_writes[0])}")
+    print(f"first upsert: {ms(new_writes[0])}")
     print(f"upsert new key: p50 {ms(statistics.median(new_writes))}, p95 {ms(pct(new_writes, 0.95))}")
     print(f"upsert existing key: p50 {ms(statistics.median(update_writes))}, p95 {ms(pct(update_writes, 0.95))}")
     print(f"snapshot rebuild after writes: {ms(snapshot_s)}")

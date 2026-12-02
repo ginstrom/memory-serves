@@ -41,8 +41,11 @@ def test_new_file_gets_every_table_and_version_1(store, tmp_path):
         assert TABLES <= names
         assert con.execute("SELECT version FROM schema_version").fetchall() == [(1,)]
         assert con.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-        index = con.execute("SELECT name FROM sqlite_master WHERE type='index' AND name='records_memory'")
-        assert index.fetchone() is not None
+        indexes = {r[0]: r[1] for r in con.execute("SELECT name, sql FROM sqlite_master WHERE type='index'")}
+        assert indexes["records_memory"] == "CREATE INDEX records_memory ON records(memory_id)"
+        assert indexes["records_key"] == "CREATE INDEX records_key ON records(memory_id, source)"
+        memories_sql = con.execute("SELECT sql FROM sqlite_master WHERE name='memories'").fetchone()[0]
+        assert "id INTEGER PRIMARY KEY AUTOINCREMENT" in memories_sql
     finally:
         con.close()
 
@@ -336,23 +339,32 @@ def test_keys_are_per_memory(store, mem):
     store.update_record(other.id, b.id, {"context": "x"})  # no conflict with the other memory
 
 
-def test_key_lookup_survives_hash_collisions(store, mem, monkeypatch):
-    import memoryserves.store as store_module
+def test_two_stores_on_one_file_never_duplicate_a_key(store, mem, tmp_path):
+    second = Store.open(tmp_path / "memoryserves.db")
+    try:
+        a = add(store, mem.id, "a", "1")
+        b = add(second, mem.id, "b", "2")
+        again, created = store.upsert_record(mem.id, {"source": "b", "trans": "2"})
+        assert not created and again.id == b.id
+        again, created = second.upsert_record(mem.id, {"source": "a", "trans": "1"})
+        assert not created and again.id == a.id
+        assert store.memory_size(mem.id) == 2
+        with pytest.raises(KeyConflict):
+            store.update_record(mem.id, a.id, {"source": "b", "trans": "2"})
+    finally:
+        second.close()
 
-    monkeypatch.setattr(store_module, "_key_hash", lambda *parts: 0)
-    a = add(store, mem.id, "a", "1")
-    b = add(store, mem.id, "b", "2")
-    c, created = store.upsert_record(mem.id, {"source": "c", "trans": "3"})
-    assert created
-    again, created = store.upsert_record(mem.id, {"source": "b", "trans": "2"})
-    assert not created and again.id == b.id
-    with pytest.raises(KeyConflict):
-        store.update_record(mem.id, c.id, {"source": "a", "trans": "1"})
-    store.delete_record(mem.id, a.id)
-    assert store.update_record(mem.id, c.id, {"source": "a", "trans": "1"}).id == c.id
-    store.set_setting("one_trans_per_source", True)
-    _, created = store.upsert_record(mem.id, {"source": "b", "trans": "other"})
-    assert not created
+
+def test_key_lookup_uses_the_records_key_index(store, mem):
+    con = sqlite3.connect(store._path)
+    try:
+        plan = con.execute(
+            "EXPLAIN QUERY PLAN SELECT id FROM records WHERE memory_id = ? AND source = ? AND trans = ?",
+            (mem.id, "s", "t"),
+        ).fetchall()
+    finally:
+        con.close()
+    assert any("records_key" in row[-1] for row in plan)
 
 
 def test_key_lookup_follows_mode_switches(store, mem):
@@ -368,14 +380,20 @@ def test_key_lookup_follows_mode_switches(store, mem):
     assert not created and same.id == t2.id
 
 
-def test_a_reused_memory_id_starts_with_no_keys(store):
+def test_memory_ids_are_never_reused(store):
     first = store.create_memory({"name": "First", "memtype": "m"})
     add(store, first.id, "a", "b")
     store.delete_memory(first.id)
     second = store.create_memory({"name": "Second", "memtype": "m"})
-    assert second.id == first.id  # memories.id has no AUTOINCREMENT, as in 2.x
+    assert second.id > first.id  # memories.id is AUTOINCREMENT (maintainer decision 2026-12-02)
     _, created = store.upsert_record(second.id, {"source": "a", "trans": "b"})
     assert created
+
+
+def test_bulk_load_advances_the_memory_ids_past_the_loaded_ones(store):
+    store.bulk_load([{"id": 7, "name": "m", "memtype": "m"}], [], [], {}, [])
+    store.delete_memory(7)
+    assert store.create_memory({"name": "new", "memtype": "m"}).id > 7
 
 
 def test_bulk_loaded_keys_are_found(store):
