@@ -1,48 +1,42 @@
 #coding: UTF8
 """
-Enter module description here.
+2.x model tests, ported to memoryserves.model and memoryserves.store (step 03).
+
+Record cmp values (``source_cmp``/``trans_cmp``) are no longer record attributes. The store's
+match cache holds them, so the cmp tests read ``store.match_entries``.
+
+Tests for behaviour later steps port are kept as written for 2.x and marked ``legacy_port``:
+step 04 (users and password hashes) and step 06 (2.x date strings, the SQLAlchemy ``legacy``
+classes and the pickle repair helpers in ``dataloader``). Deleted tests are listed in the step 03
+execution record.
 """
 
-import unittest
+import datetime
 import hashlib
 import time
-import datetime
+import unittest
 
-from unittest import mock
-
-from memoryserves_2x import model
-from memoryserves_2x import dataloader
 import pytest
 
-pytestmark = pytest.mark.legacy_port
+from memoryserves import model
+from memoryserves_2x import dataloader
+from memoryserves_2x import model as model_2x
 
 
-class TestEnsureU(object):
-    def test_unicode(self):
-        term = "日本語"
-        uterm = model.ensure_u(term)
-        assert term is uterm, repr(uterm)
-
-    def test_utf8(self):
-        term = "日本語"
-        uterm = model.ensure_u(term)
-        assert uterm == "日本語", repr(uterm)
-
-    def test_sjis(self):
-        term = "日本語".encode("sjis")
-        uterm = model.ensure_u(term)
-        assert uterm == repr(term), repr(uterm)
+def _record(source, trans, **fields):
+    return model.Record(id=0, memory_id=0, source=source, trans=trans, **fields)
 
 
-class TestMem2D(object):
-    def test_memtype(self):
-        mem = mock.MagicMock()
-        mem.records = []
-        mem.memtype = "mock"
+def _add(store, source, trans, **fields):
+    mems = store.list_memories()
+    mem = mems[0] if mems else store.create_memory(dict(name="t", memtype="m"))
+    rec, _ = store.upsert_record(mem.id, dict(source=source, trans=trans, **fields))
+    return rec
 
-        memd = model.mem2d(mem)
 
-        assert memd["memtype"] == "mock", memd
+def _cmp(store, rec):
+    entries = {rid: (scmp, tcmp) for rid, scmp, tcmp in store.match_entries(rec.memory_id)}
+    return entries[rec.id]
 
 
 class TestIsKeyValid(unittest.TestCase):
@@ -60,6 +54,7 @@ class TestIsKeyValid(unittest.TestCase):
         assert not model.is_key_valid(key)
     def test_tuple_false_two(self):
         key = (None, None)
+        assert not model.is_key_valid(key)
 
 class TestMakeKeyBoth(unittest.TestCase):
     def test_empty(self):
@@ -69,7 +64,7 @@ class TestMakeKeyBoth(unittest.TestCase):
         key = model.make_key_both(dict(source='aaa', trans='bbb'))
         assert key == ('aaa', 'bbb'), key
     def test_record(self):
-        rec = model.MemoryRecord("x", "y")
+        rec = _record("x", "y")
         key = model.make_key_both(rec)
         assert key == ('x', 'y'), key
 
@@ -81,167 +76,135 @@ class TestMakeKeySource(unittest.TestCase):
         key = model.make_key_source(dict(source='aaa', trans='bbb'))
         assert key == 'aaa', key
     def test_record(self):
-        rec = model.MemoryRecord("x", "y")
+        rec = _record("x", "y")
         key = model.make_key_source(rec)
         assert key == 'x', key
 
+@pytest.mark.legacy_port  # step 06: 2.x "YYYY/MM/DD hh:mm:ss" date strings
 class TestModelFuncs(unittest.TestCase):
-    def test_user_name(self):
-        assert model.USER_NAME == "Ryan", model.USER_NAME
-
     def test_bad_date(self):
         bad_date = "??:00:00 00:00:00"
-        thedate = model.parse_time(bad_date)
+        thedate = model_2x.parse_time(bad_date)
         assert str(thedate).startswith("201"), thedate
 
-    def test_make_unicode_u(self):
-        obj = model.make_unicode("spam")
-        assert isinstance(obj, str), obj
-        assert obj == "spam", obj
-
-    def test_make_unicode_a(self):
-        obj = model.make_unicode("spam")
-        assert isinstance(obj, str), obj
-        assert obj == "spam", obj
-
-class ModelTest(unittest.TestCase):
-    pass
-
-class TestUser(ModelTest):
+@pytest.mark.legacy_port  # step 04: users and password hashes
+class TestUser(unittest.TestCase):
 
     def test_create(self):
-        user = model.User("ryan", "admin", "secret", "1.1.1.1")
+        user = model_2x.User("ryan", "admin", "secret", "1.1.1.1")
         assert user.name == "ryan"
         assert user.password == hashlib.md5(b"secret").hexdigest()
         assert user.ip == "1.1.1.1"
 
     def test_create_id(self):
-        user = model.User("ryan", "admin", "secret", "1.1.1.1", id=3)
+        user = model_2x.User("ryan", "admin", "secret", "1.1.1.1", id=3)
         assert user.id == 3, user
 
     def test_passwords_match(self):
-        user = model.User("ryan", "admin", "secret", "1.1.1.1")
+        user = model_2x.User("ryan", "admin", "secret", "1.1.1.1")
         assert user.passwords_match("secret")
 
     def test_passwords_match_false(self):
-        user = model.User("ryan", "admin", "secret", "1.1.1.1")
+        user = model_2x.User("ryan", "admin", "secret", "1.1.1.1")
         assert not user.passwords_match("public")
 
     # Ranks
     def test_rank_admin(self):
-        user = model.User("ryan", "admin", "secret", "1.1.1.1")
+        user = model_2x.User("ryan", "admin", "secret", "1.1.1.1")
         assert user.get_rank() == 3, user.get_rank()
     def test_rank_user(self):
-        user = model.User("ryan", "user", "secret", "1.1.1.1")
+        user = model_2x.User("ryan", "user", "secret", "1.1.1.1")
         assert user.get_rank() == 2, user.get_rank()
     def test_rank_guest(self):
-        user = model.User("ryan", "guest", "secret", "1.1.1.1")
+        user = model_2x.User("ryan", "guest", "secret", "1.1.1.1")
         assert user.get_rank() == 1, user.get_rank()
     def test_rank_anon(self):
-        user = model.User("ryan", "", "secret", "1.1.1.1")
+        user = model_2x.User("ryan", "", "secret", "1.1.1.1")
         assert user.get_rank() == 0, user.get_rank()
     def test_rank_spam(self):
-        user = model.User("ryan", "spam", "secret", "1.1.1.1")
+        user = model_2x.User("ryan", "spam", "secret", "1.1.1.1")
         assert user.get_rank() == 0, user.get_rank()
 
 
-class TestMemoryRecord(unittest.TestCase):
+class TestMemoryRecord:
+
+    def test_cmp(self, store):
+        rec = _add(store, "<strong>spam</strong>", """<font style="color: red">egg</font>""")
+
+        source_cmp, trans_cmp = _cmp(store, rec)
+        assert source_cmp == "spam", source_cmp
+        assert trans_cmp == "egg", trans_cmp
+
+    def test_cmp_complex(self, store):
+        rec = _add(store, """I <b>love <i>spam</i></b> in the morning!""", """<font style="color: red">egg</font>""")
+
+        source_cmp, _ = _cmp(store, rec)
+        assert source_cmp.lower() == "i love spam in the morning!", source_cmp
+
+    def test_validated_False(self, store):
+        rec = _add(store, "x", "y", validated=False)
+        assert rec.validated == False, rec
+
+    def test_validated_True(self, store):
+        rec = _add(store, "x", "y", validated=True)
+        assert rec.validated == True, rec
+
+    def test_validated_str_False(self, store):
+        rec = _add(store, "x", "y", validated="False")
+        assert rec.validated == False, rec
+
+    def test_validated_str_True(self, store):
+        rec = _add(store, "x", "y", validated="True")
+        assert rec.validated == True, rec
+
+    def test_key(self, store):
+        rec = _add(store, "x", "y", validated="True")
+        assert model.make_key_both(rec) == ("x", "y"), rec
+
+@pytest.mark.legacy_port  # step 06: the 2.x SQLAlchemy legacy.Record class
+class TestRecordModel(unittest.TestCase):
 
     def test_cmp(self):
-        rec = model.MemoryRecord("<strong>spam</strong>", """<font style="color: red">egg</font>""")
+        rec = model_2x.Record("<strong>spam</strong>", """<font style="color: red">egg</font>""")
 
         assert rec.source_cmp == "spam", rec.source_cmp
         assert rec.trans_cmp == "egg", rec.trans_cmp
 
     def test_cmp_complex(self):
-        rec = model.MemoryRecord("""I <b>love <i>spam</i></b> in the morning!""", """<font style="color: red">egg</font>""")
+        rec = model_2x.Record("""I <b>love <i>spam</i></b> in the morning!""", """<font style="color: red">egg</font>""")
 
         assert rec.source_cmp.lower() == "i love spam in the morning!", rec.source_cmp
 
     def test_id(self):
-        rec = model.MemoryRecord("source", "trans", id="3")
-        assert rec.id == 3, rec
-
-    def test_created(self):
-        rec = model.MemoryRecord("source", "trans", date_created="2007/11/12 12:12:12")
-        print(rec.date_created)
-        assert rec.date_created.strftime("%Y") == "2007", rec.date_created.strftime("%Y")
-
-    def test_id_none(self):
-        rec = model.MemoryRecord("source", "trans")
-        assert rec.id == 0, rec
-
-    def test_memory_id(self):
-        rec = model.MemoryRecord("source", "trans", memory_id="3")
-        assert rec.memory_id == 3, rec
-
-    def test_memory_id_none(self):
-        rec = model.MemoryRecord("source", "trans")
-        assert rec.memory_id == 0, rec
-
-    def test_validated_False(self):
-        rec = model.MemoryRecord("x", "y", validated=False)
-        assert rec.validated == False, rec
-
-    def test_validated_True(self):
-        rec = model.MemoryRecord("x", "y", validated=True)
-        assert rec.validated == True, rec
-
-    def test_validated_str_False(self):
-        rec = model.MemoryRecord("x", "y", validated="False")
-        assert rec.validated == False, rec
-
-    def test_validated_str_True(self):
-        rec = model.MemoryRecord("x", "y", validated="True")
-        assert rec.validated == True, rec
-
-    def test_key(self):
-        rec = model.MemoryRecord("x", "y", validated="True")
-        assert rec.key == ("x", "y"), rec
-
-class TestRecordModel(ModelTest):
-
-    def test_cmp(self):
-        rec = model.Record("<strong>spam</strong>", """<font style="color: red">egg</font>""")
-
-        assert rec.source_cmp == "spam", rec.source_cmp
-        assert rec.trans_cmp == "egg", rec.trans_cmp
-
-    def test_cmp_complex(self):
-        rec = model.Record("""I <b>love <i>spam</i></b> in the morning!""", """<font style="color: red">egg</font>""")
-
-        assert rec.source_cmp.lower() == "i love spam in the morning!", rec.source_cmp
-
-    def test_id(self):
-        rec = model.Record("source", "trans", id="3")
+        rec = model_2x.Record("source", "trans", id="3")
         assert rec.id == 3, rec
 
     def test_id_none(self):
-        rec = model.Record("source", "trans")
+        rec = model_2x.Record("source", "trans")
         assert rec.id == 0, rec
 
     def test_memory_id(self):
-        rec = model.Record("source", "trans", memory_id="3")
+        rec = model_2x.Record("source", "trans", memory_id="3")
         assert rec.memory_id == 3, rec
 
     def test_memory_id_none(self):
-        rec = model.Record("source", "trans")
+        rec = model_2x.Record("source", "trans")
         assert rec.memory_id == 0, rec
 
     def test_validated_False(self):
-        rec = model.Record("x", "y", validated=False)
+        rec = model_2x.Record("x", "y", validated=False)
         assert rec.validated == False, rec
 
     def test_validated_True(self):
-        rec = model.Record("x", "y", validated=True)
+        rec = model_2x.Record("x", "y", validated=True)
         assert rec.validated == True, rec
 
     def test_validated_str_False(self):
-        rec = model.Record("x", "y", validated="False")
+        rec = model_2x.Record("x", "y", validated="False")
         assert rec.validated == False, rec
 
     def test_validated_str_True(self):
-        rec = model.Record("x", "y", validated="True")
+        rec = model_2x.Record("x", "y", validated="True")
         assert rec.validated == True, rec
 
 class TestVariousModelStuff(unittest.TestCase):
@@ -250,28 +213,33 @@ class TestVariousModelStuff(unittest.TestCase):
         assert value == True, value
 
     def test_percent_validated(self):
-        records = { 1 : model.MemoryRecord(source="foo", trans="bar", validated="true"),
-                    2 : model.MemoryRecord(source="spam", trans="eggs", validated="false")}
-        memory = dict(records=records)
-        percent = model.percent_validated(memory)
+        records = [_record(source="foo", trans="bar", validated=model.parse_validated("true")),
+                   _record(source="spam", trans="eggs", validated=model.parse_validated("false"))]
+        percent = model.percent_validated(records)
         assert percent == .5, percent
 
+    def test_percent_validated_empty(self):
+        assert model.percent_validated([]) == 0
+
     def test_reliability_stats(self):
-        records = { 1 : model.MemoryRecord(source="foo", trans="bar", reliability=4),
-                    2 : model.MemoryRecord(source="spam", trans="eggs", reliability=8)}
-        memory = dict(records=records)
-        low, high, ave = model.reliability_stats(memory)
+        records = [_record(source="foo", trans="bar", reliability=4),
+                   _record(source="spam", trans="eggs", reliability=8)]
+        low, high, ave = model.reliability_stats(records)
 
         assert low == 4, low
         assert high == 8, high
         assert ave == 6.0, ave
 
+    def test_reliability_stats_empty(self):
+        assert model.reliability_stats([]) == (0, 0, 0.0)
 
+
+@pytest.mark.legacy_port  # step 06: repairs of 2.x pickled records
 class TestMassageRecords(unittest.TestCase):
     def test_empty(self):
         records = {}
 
-        mrecords = dict((model.MAKE_KEY(r), r) for r in dataloader.massage_records(records))
+        mrecords = dict((model_2x.MAKE_KEY(r), r) for r in dataloader.massage_records(records))
 
         assert mrecords == {}, mrecords
 
@@ -279,43 +247,45 @@ class TestMassageRecords(unittest.TestCase):
         records = { 1 : dict(source="foo", trans="bar"),
                     2 : dict(source="spam", trans="eggs")}
 
-        mrecords = dict((model.MAKE_KEY(r), r) for r in dataloader.massage_records(records))
+        mrecords = dict((model_2x.MAKE_KEY(r), r) for r in dataloader.massage_records(records))
 
-        key1 = model.MAKE_KEY(records[1])
+        key1 = model_2x.MAKE_KEY(records[1])
         assert mrecords[key1].source == "foo", mrecords[key1].source
-        key2 = model.MAKE_KEY(records[2])
+        key2 = model_2x.MAKE_KEY(records[2])
         assert mrecords[key2].trans == "eggs", mrecords[key2].trans
 
     def test_records(self):
-        records = { 1 : model.MemoryRecord(source="foo", trans="bar"),
-                    2 : model.MemoryRecord(source="spam", trans="eggs")}
+        records = { 1 : model_2x.MemoryRecord(source="foo", trans="bar"),
+                    2 : model_2x.MemoryRecord(source="spam", trans="eggs")}
 
-        mrecords = dict((model.MAKE_KEY(r), r) for r in dataloader.massage_records(records))
+        mrecords = dict((model_2x.MAKE_KEY(r), r) for r in dataloader.massage_records(records))
 
-        key1 = model.MAKE_KEY(records[1])
+        key1 = model_2x.MAKE_KEY(records[1])
         assert mrecords[key1].source == "foo", mrecords[key1].source
-        key2 = model.MAKE_KEY(records[2])
+        key2 = model_2x.MAKE_KEY(records[2])
         assert mrecords[key2].trans == "eggs", mrecords[key2].trans
 
+@pytest.mark.legacy_port  # step 06: repairs of 2.x pickled memories
 class TestMassageMemories(unittest.TestCase):
 
     def test_records(self):
-        records = { 1 : model.MemoryRecord(source="foo", trans="bar"),
-                    2 : model.MemoryRecord(source="spam", trans="eggs")}
-        memories = { 1 : model.TranslationMemory(dict(records=records,
+        records = { 1 : model_2x.MemoryRecord(source="foo", trans="bar"),
+                    2 : model_2x.MemoryRecord(source="spam", trans="eggs")}
+        memories = { 1 : model_2x.TranslationMemory(dict(records=records,
                                                       name="test_dicts",
                                                       id=1))}
 
         dataloader.massage_memories(memories)
 
-        key1 = model.MAKE_KEY(records[1])
-        key2 = model.MAKE_KEY(records[2])
+        key1 = model_2x.MAKE_KEY(records[1])
+        key2 = model_2x.MAKE_KEY(records[2])
         assert memories[1].mem["records"][key1].source == "foo", records
         assert memories[1].mem["records"][key2].trans == "eggs", records
 
-class TestMemory(ModelTest):
+@pytest.mark.legacy_port  # step 06: the 2.x SQLAlchemy legacy.Memory class
+class TestMemory(unittest.TestCase):
     def test_created(self):
-        mem = model.Memory("TestMemory", "m", created_on="2008/03/13 09:41:45")
+        mem = model_2x.Memory("TestMemory", "m", created_on="2008/03/13 09:41:45")
         t = mem.created_on
 
         assert t.year == 2008, t
@@ -326,32 +296,18 @@ class TestMemory(ModelTest):
         assert t.second == 45, t
 
     def test_records_empty(self):
-        mem = model.Memory("TestMemory", "m", created_on="2008/03/13 09:41:45")
+        mem = model_2x.Memory("TestMemory", "m", created_on="2008/03/13 09:41:45")
         assert mem.records == [], mem.records
 
-def test_get_data():
-    mem = model.TranslationMemory(dict(records={}))
-    model.Data.memories = dict(m=mem)
-    model.Data.users = dict(u=1)
-    model.Data.log = [1]
-    model.Data.next_id = 3
-
-    data = dataloader.get_data()
-    assert data["memories"] == dict(m=mem.mem), data
-    assert data["users"] == dict(u=1), data
-    assert data["log"] == [1], data
-    assert data["next_id"] == 3, data
-
-
+@pytest.mark.legacy_port  # step 06: 2.x "YYYY/MM/DD hh:mm:ss" date strings
 class TestModelParsing(unittest.TestCase):
     def test_parse_time_none(self):
-        t = model.parse_time(None)
+        t = model_2x.parse_time(None)
         year = str(time.localtime()[0])
         assert str(t).startswith(year), t
 
     def test_parse_time_str(self):
-        t = model.parse_time("2008/01/01 12:12:12")
-        print(dir(t))
+        t = model_2x.parse_time("2008/01/01 12:12:12")
         assert t.year == 2008, t
         assert t.month == 1, t
         assert t.day == 1, t
@@ -360,105 +316,87 @@ class TestModelParsing(unittest.TestCase):
         assert t.second == 12, t
 
 
-class TestUpdateRecValues(unittest.TestCase):
+class TestUpdateRecValues:
+    """2.x ``MemoryRecord.update``, now ``Store.update_record``."""
+
+    @pytest.fixture(autouse=True)
+    def _rec(self, store):
+        self.store = store
+        self.rec = _add(store, "foo", "bar")
+
+    def update(self, values):
+        return self.store.update_record(self.rec.memory_id, self.rec.id, values)
+
     def test_source(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(source="<b>spam</b>")
-        rec.update(values)
+        rec = self.update(dict(source="<b>spam</b>"))
         assert rec.source == "<b>spam</b>", rec
-        assert rec.source_cmp == "spam", rec
+        assert _cmp(self.store, rec)[0] == "spam", rec
 
     def test_source_j(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(source="<b>本日は晴天なり</b>")
-        rec.update(values)
+        rec = self.update(dict(source="<b>本日は晴天なり</b>"))
         assert rec.source == "<b>本日は晴天なり</b>", rec
-        assert rec.source_cmp == "本日ハ晴天ナリ", rec
+        assert _cmp(self.store, rec)[0] == "本日ハ晴天ナリ", rec
 
     def test_trans(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(trans="<b>spam</b>")
-        rec.update(values)
+        rec = self.update(dict(trans="<b>spam</b>"))
         assert rec.trans == "<b>spam</b>", rec
-        assert rec.trans_cmp == "spam", rec
+        assert _cmp(self.store, rec)[1] == "spam", rec
 
     def test_date_created(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(date_created="2008/01/01 10:10:10")
-        rec.update(values)
-        assert rec.date_created == datetime.datetime(2008, 1, 1, 10, 10, 10), rec
+        rec = self.update(dict(date_created="2008-01-01T10:10:10Z"))
+        assert rec.date_created == datetime.datetime(2008, 1, 1, 10, 10, 10, tzinfo=datetime.UTC), rec
 
     def test_last_modified(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(last_modified="2008/01/01 10:10:10")
-        rec.update(values)
-        assert rec.last_modified == datetime.datetime(2008, 1, 1, 10, 10, 10), rec
+        rec = self.update(dict(last_modified="2008-01-01T10:10:10Z"))
+        assert rec.last_modified == datetime.datetime(2008, 1, 1, 10, 10, 10, tzinfo=datetime.UTC), rec
 
     def test_reliability(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(reliability="5")
-        rec.update(values)
+        rec = self.update(dict(reliability="5"))
         assert rec.reliability == 5, rec
 
     def test_validated_true(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(validated="true")
-        rec.update(values)
+        rec = self.update(dict(validated="true"))
         assert rec.validated == True, rec
 
-    def test_validated_true(self):
-        rec = model.MemoryRecord("foo", "bar", validated="True")
-        values = dict(validated="false")
-        rec.update(values)
+    def test_validated_false(self):
+        self.update(dict(validated="True"))
+        rec = self.update(dict(validated="false"))
         assert rec.validated == False, rec
 
     def test_ref_count(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(ref_count="5")
-        rec.update(values)
+        rec = self.update(dict(ref_count="5"))
         assert rec.ref_count == 5, rec
 
     def test_context(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(context="hello")
-        rec.update(values)
+        rec = self.update(dict(context="hello"))
         assert rec.context == "hello", rec
 
     def test_context_j(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(context="日本語")
-        rec.update(values)
+        rec = self.update(dict(context="日本語"))
         assert rec.context == "日本語", rec
 
     def test_created_by(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(created_by="hello")
-        rec.update(values)
+        rec = self.update(dict(created_by="hello"))
         assert rec.created_by == "hello", rec
 
     def test_created_by_j(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(created_by="日本語")
-        rec.update(values)
+        rec = self.update(dict(created_by="日本語"))
         assert rec.created_by == "日本語", rec
 
     def test_modified_by(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(modified_by="hello")
-        rec.update(values)
+        rec = self.update(dict(modified_by="hello"))
         assert rec.modified_by == "hello", rec
 
     def test_source_and_reliability(self):
-        rec = model.MemoryRecord("foo", "bar")
-        values = dict(source="<b>spam</b>", reliability="9")
-        rec.update(values)
+        rec = self.update(dict(source="<b>spam</b>", reliability="9"))
         assert rec.source == "<b>spam</b>", rec
-        assert rec.source_cmp == "spam", rec
+        assert _cmp(self.store, rec)[0] == "spam", rec
         assert rec.reliability == 9, rec
 
+@pytest.mark.legacy_port  # step 06: the 2.x SQLAlchemy legacy.Record class
 class TestRecord(unittest.TestCase):
     def test_created(self):
-        rec = model.Record("spam", "egg", date_created="2008/03/13 09:41:45")
+        rec = model_2x.Record("spam", "egg", date_created="2008/03/13 09:41:45")
 
         t = rec.date_created
 
@@ -470,18 +408,18 @@ class TestRecord(unittest.TestCase):
         assert t.second == 45, t
 
     def test_validated_true(self):
-        rec = model.Record("spam", "egg", validated="true")
+        rec = model_2x.Record("spam", "egg", validated="true")
         assert rec.validated == True, rec.validated
 
     def test_validated_false(self):
-        rec = model.Record("spam", "egg", validated="false")
+        rec = model_2x.Record("spam", "egg", validated="false")
         assert rec.validated == False, rec.validated
 
     def test_validated_zero(self):
-        rec = model.Record("spam", "egg", validated=0)
+        rec = model_2x.Record("spam", "egg", validated=0)
         assert rec.validated == False, rec.validated
 
     def test_extra_key(self):
-        rec = model.Record("spam", "egg", foo="bar")
+        rec = model_2x.Record("spam", "egg", foo="bar")
         assert rec.source == "spam"
         assert rec.trans == "egg"
