@@ -309,6 +309,95 @@ def test_find_records_across_all_memories(store, mem):
     assert store.find_records(None, lambda r: r.source == "x", None) == [a, b]
 
 
+# ---------------------------------------------------------------------------- key lookup
+
+
+def test_old_key_is_free_after_an_update(store, mem):
+    a = add(store, mem.id, "s", "t1")
+    store.update_record(mem.id, a.id, {"trans": "t2"})
+    again, created = store.upsert_record(mem.id, {"source": "s", "trans": "t1"})
+    assert created and again.id != a.id
+    same, created = store.upsert_record(mem.id, {"source": "s", "trans": "t2"})
+    assert not created and same.id == a.id
+
+
+def test_key_is_free_after_a_delete(store, mem):
+    a = add(store, mem.id, "s", "t")
+    store.delete_record(mem.id, a.id)
+    again, created = store.upsert_record(mem.id, {"source": "s", "trans": "t"})
+    assert created and again.id > a.id
+
+
+def test_keys_are_per_memory(store, mem):
+    other = store.create_memory({"name": "Other", "memtype": "m"})
+    a = add(store, mem.id, "s", "t")
+    b, created = store.upsert_record(other.id, {"source": "s", "trans": "t"})
+    assert created and b.id != a.id
+    store.update_record(other.id, b.id, {"context": "x"})  # no conflict with the other memory
+
+
+def test_key_lookup_survives_hash_collisions(store, mem, monkeypatch):
+    import memoryserves.store as store_module
+
+    monkeypatch.setattr(store_module, "_key_hash", lambda *parts: 0)
+    a = add(store, mem.id, "a", "1")
+    b = add(store, mem.id, "b", "2")
+    c, created = store.upsert_record(mem.id, {"source": "c", "trans": "3"})
+    assert created
+    again, created = store.upsert_record(mem.id, {"source": "b", "trans": "2"})
+    assert not created and again.id == b.id
+    with pytest.raises(KeyConflict):
+        store.update_record(mem.id, c.id, {"source": "a", "trans": "1"})
+    store.delete_record(mem.id, a.id)
+    assert store.update_record(mem.id, c.id, {"source": "a", "trans": "1"}).id == c.id
+    store.set_setting("one_trans_per_source", True)
+    _, created = store.upsert_record(mem.id, {"source": "b", "trans": "other"})
+    assert not created
+
+
+def test_key_lookup_follows_mode_switches(store, mem):
+    add(store, mem.id, "s", "t1", last_modified="2020-01-01T00:00:00Z")
+    t2 = add(store, mem.id, "s", "t2", last_modified="2021-01-01T00:00:00Z")
+    store.set_setting("one_trans_per_source", True)
+    kept, created = store.upsert_record(mem.id, {"source": "s", "trans": "t3"})
+    assert not created and kept.id == t2.id
+    store.set_setting("one_trans_per_source", False)
+    _, created = store.upsert_record(mem.id, {"source": "s", "trans": "t4"})
+    assert created
+    same, created = store.upsert_record(mem.id, {"source": "s", "trans": "t3"})
+    assert not created and same.id == t2.id
+
+
+def test_a_reused_memory_id_starts_with_no_keys(store):
+    first = store.create_memory({"name": "First", "memtype": "m"})
+    add(store, first.id, "a", "b")
+    store.delete_memory(first.id)
+    second = store.create_memory({"name": "Second", "memtype": "m"})
+    assert second.id == first.id  # memories.id has no AUTOINCREMENT, as in 2.x
+    _, created = store.upsert_record(second.id, {"source": "a", "trans": "b"})
+    assert created
+
+
+def test_bulk_loaded_keys_are_found(store):
+    store.bulk_load([{"id": 1, "name": "m", "memtype": "m"}],
+                    [{"id": 5, "memory_id": 1, "source": "a", "trans": "b"}], [], {}, [])
+    rec, created = store.upsert_record(1, {"source": "a", "trans": "b"})
+    assert not created and rec.id == 5
+
+
+def test_bulk_load_rejects_duplicate_keys(store):
+    with pytest.raises(KeyConflict):
+        store.bulk_load([{"id": 1, "name": "m", "memtype": "m"}],
+                        [{"id": 5, "memory_id": 1, "source": "a", "trans": "b"},
+                         {"id": 6, "memory_id": 1, "source": "a", "trans": "b"}], [], {}, [])
+    with pytest.raises(KeyConflict):
+        store.bulk_load([{"id": 1, "name": "m", "memtype": "m"}],
+                        [{"id": 5, "memory_id": 1, "source": "a", "trans": "b"},
+                         {"id": 6, "memory_id": 1, "source": "a", "trans": "c"}], [],
+                        {"one_trans_per_source": True}, [])
+    assert store.list_memories() == []
+
+
 # ---------------------------------------------------------------------------- ids
 
 

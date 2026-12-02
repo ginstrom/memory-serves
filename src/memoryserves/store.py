@@ -98,6 +98,10 @@ DELETE FROM records WHERE id IN (
 
 MatchEntry = tuple[int, str, str]
 
+# One process-wide write lock (C2). The app opens one Store per data file; the key index and
+# match cache of a Store don't see writes made through another Store on the same file.
+_WRITE_LOCK = threading.Lock()
+
 
 class NotFound(LookupError):
     """The memory, record or user does not exist."""
@@ -219,6 +223,40 @@ def _row_user(row) -> User:
     return User(*(_dec(value) for value in row))
 
 
+def _key_hash(*parts: str) -> int:
+    return hash(parts)
+
+
+class _KeyIndex:
+    """Record ids of one memory by the hash of their key, for both key modes.
+
+    Only the write lock's holder uses it; a lookup confirms each candidate against the row.
+    """
+
+    __slots__ = ("pairs", "sources")
+
+    def __init__(self):
+        self.pairs: dict[int, set[int]] = {}
+        self.sources: dict[int, set[int]] = {}
+
+    def add(self, record_id: int, source: str, trans: str) -> None:
+        self.pairs.setdefault(_key_hash(source, trans), set()).add(record_id)
+        self.sources.setdefault(_key_hash(source), set()).add(record_id)
+
+    def remove(self, record_id: int, source: str, trans: str) -> None:
+        for table, key in ((self.pairs, _key_hash(source, trans)), (self.sources, _key_hash(source))):
+            ids = table.get(key)
+            if ids is not None:
+                ids.discard(record_id)
+                if not ids:
+                    del table[key]
+
+    def candidates(self, source: str, trans: str, one_trans: bool) -> list[int]:
+        if one_trans:
+            return sorted(self.sources.get(_key_hash(source), ()))
+        return sorted(self.pairs.get(_key_hash(source, trans), ()))
+
+
 class _MatchCache:
     __slots__ = ("entries", "snapshot")
 
@@ -233,7 +271,8 @@ class Store:
     def __init__(self, path: Path):
         self._path = Path(path)
         self._local = threading.local()
-        self._lock = threading.Lock()  # process-wide write lock
+        self._lock = _WRITE_LOCK
+        self._keys: dict[int, _KeyIndex] = {}  # used only under the write lock
         self._connections: list[sqlite3.Connection] = []
         self._connections_lock = threading.Lock()
         self._cache_lock = threading.Lock()
@@ -369,7 +408,12 @@ class Store:
     def delete_memory(self, id: int) -> bool:
         def delete(con):
             deleted = con.execute("DELETE FROM memories WHERE id = ?", (id,)).rowcount > 0
-            return deleted, (lambda: self._cache_drop_memory(id))
+
+            def after_commit():
+                self._keys.pop(id, None)
+                self._cache_drop_memory(id)
+
+            return deleted, after_commit
 
         return self._write(delete)
 
@@ -418,13 +462,44 @@ class Store:
         row = con.execute("SELECT value FROM settings WHERE key = 'one_trans_per_source'").fetchone()
         return bool(json.loads(row[0])) if row else prefs.DEFAULTS["one_trans_per_source"]
 
+    def _key_index(self, con, memory_id: int) -> _KeyIndex:
+        # Called under the write lock, inside the writer's transaction.
+        index = self._keys.get(memory_id)
+        if index is None:
+            index = _KeyIndex()
+            for record_id, source, trans in con.execute(
+                "SELECT id, source, trans FROM records WHERE memory_id = ?", (memory_id,)
+            ):
+                index.add(record_id, _dec(source), _dec(trans))
+            self._keys[memory_id] = index
+        return index
+
     def _find_key(self, con, memory_id: int, source: str, trans: str) -> int | None:
-        if self._one_trans(con):
-            sql, args = "AND source = ?", (_enc(source),)
-        else:
-            sql, args = "AND source = ? AND trans = ?", (_enc(source), _enc(trans))
-        row = con.execute(f"SELECT id FROM records WHERE memory_id = ? {sql} ORDER BY id LIMIT 1", (memory_id, *args)).fetchone()
-        return row[0] if row else None
+        """The lowest id in the memory with this key (``source`` alone in one-trans mode)."""
+        one_trans = self._one_trans(con)
+        for record_id in self._key_index(con, memory_id).candidates(source, trans, one_trans):
+            row = con.execute("SELECT source, trans FROM records WHERE id = ?", (record_id,)).fetchone()
+            if row and _dec(row[0]) == source and (one_trans or _dec(row[1]) == trans):
+                return record_id
+        return None
+
+    def _rekey(self, memory_id: int, old: Record | None, new: Record | None) -> None:
+        index = self._keys.get(memory_id)
+        if index is not None:
+            if old is not None:
+                index.remove(old.id, old.source, old.trans)
+            if new is not None:
+                index.add(new.id, new.source, new.trans)
+
+    def _after_record_write(self, memory_id: int, old: Record | None, new: Record | None):
+        def after_commit():
+            self._rekey(memory_id, old, new)
+            if new is not None:
+                self._cache_put(new)
+            elif old is not None:
+                self._cache_drop_record(memory_id, old.id)
+
+        return after_commit
 
     def _read_record(self, con, memory_id: int, record_id: int) -> Record | None:
         row = con.execute(f"{_SELECT_RECORD} WHERE id = ? AND memory_id = ?", (record_id, memory_id)).fetchone()
@@ -444,7 +519,9 @@ class Store:
             if not con.execute("SELECT 1 FROM memories WHERE id = ?", (memory_id,)).fetchone():
                 raise NotFound(f"memory {memory_id}")
             existing = self._find_key(con, memory_id, source, trans)
+            old = None
             if existing is not None:
+                old = self._read_record(con, memory_id, existing)
                 values.setdefault("last_modified", format_time(utc_now()))
                 self._set_record(con, existing, values)
                 record_id, created = existing, False
@@ -460,7 +537,7 @@ class Store:
                 )
                 record_id, created = cur.lastrowid, True
             record = self._read_record(con, memory_id, record_id)
-            return (record, created), (lambda: self._cache_put(record))
+            return (record, created), self._after_record_write(memory_id, old, record)
 
         return self._write(upsert)
 
@@ -481,16 +558,17 @@ class Store:
             values.setdefault("last_modified", format_time(utc_now()))
             self._set_record(con, record_id, values)
             record = self._read_record(con, memory_id, record_id)
-            return record, (lambda: self._cache_put(record))
+            return record, self._after_record_write(memory_id, current, record)
 
         return self._write(update)
 
     def delete_record(self, memory_id: int, record_id: int) -> bool:
         def delete(con):
-            deleted = con.execute(
-                "DELETE FROM records WHERE id = ? AND memory_id = ?", (record_id, memory_id)
-            ).rowcount > 0
-            return deleted, (lambda: self._cache_drop_record(memory_id, record_id))
+            old = self._read_record(con, memory_id, record_id)
+            if old is None:
+                return False, None
+            con.execute("DELETE FROM records WHERE id = ?", (record_id,))
+            return True, self._after_record_write(memory_id, old, None)
 
         return self._write(delete)
 
@@ -523,6 +601,12 @@ class Store:
         cache = _MatchCache(entries)
         self._caches[memory_id] = cache
         return cache
+
+    def _forget_records(self) -> None:
+        """After a write that changed many records or the normalization: drop the key indexes
+        and the match caches (called under the write lock)."""
+        self._keys.clear()
+        self.rebuild_match_cache()
 
     def rebuild_match_cache(self) -> None:
         """Drop every memory's cache and reread the normalization settings.
@@ -637,7 +721,7 @@ class Store:
             con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, text))
             if collapse:
                 con.execute(_COLLAPSE_ONE_TRANS)
-            return None, (self.rebuild_match_cache if rebuild else None)
+            return None, (self._forget_records if rebuild else None)
 
         self._write(write)
 
@@ -725,6 +809,6 @@ class Store:
                     (int(e["id"]), _enc(e.get("severity") or ""), format_time(e.get("at")),
                      _enc(e.get("message") or ""), _enc(e.get("user") or "")),
                 )
-            return None, self.rebuild_match_cache
+            return None, self._forget_records
 
         self._write(load)
