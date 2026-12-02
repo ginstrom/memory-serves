@@ -85,7 +85,7 @@ class TestMain(unittest.TestCase):
 
         with mock.patch("memoryserves_2x.ClearUsers._user32") as mock_user:
             with mock.patch("memoryserves_2x.ClearUsers.model") as mock_model:
-                with mock.patch("memoryserves_2x.ClearUsers.urllib2") as mock_url:
+                with mock.patch("memoryserves_2x.ClearUsers.urllib.request") as mock_url:
                     with mock.patch("memoryserves_2x.ClearUsers.settings"):
                         mock_url.urlopen.side_effect = Exception('boom')
                         ClearUsers.main()
@@ -105,7 +105,7 @@ class TestMain(unittest.TestCase):
 
         with mock.patch("memoryserves_2x.ClearUsers._user32") as mock_user:
             with mock.patch("memoryserves_2x.ClearUsers.model"):
-                with mock.patch("memoryserves_2x.ClearUsers.urllib2"):
+                with mock.patch("memoryserves_2x.ClearUsers.urllib.request"):
                     with mock.patch("memoryserves_2x.ClearUsers.settings"):
                         ClearUsers.main()
                         mb = mock_user.MessageBoxW
