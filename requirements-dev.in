@@ -1,0 +1,5 @@
+-c requirements.txt
+pytest
+hypothesis
+ruff
+pyinstaller

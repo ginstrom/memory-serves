@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "memoryserves"
+dynamic = ["version"]
+description = "Memory Serves: a shared translation memory server for Felix CAT"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+
+[project.scripts]
+memoryserves-cli = "memoryserves.cli:main"
+
+[project.gui-scripts]
+memoryserves = "memoryserves.app:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "memoryserves.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "legacy_port: 2.x test not yet ported",
+]
+
+[tool.ruff]
+target-version = "py312"
+extend-exclude = ["legacy", "docs/manual"]

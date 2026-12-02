@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+packaging/Output/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+# Database files, except the committed fixtures and the legacy 2.x copy.
+*.db
+!fixtures/**/*.db
+!legacy/**/*.db
