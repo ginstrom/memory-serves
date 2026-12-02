@@ -422,12 +422,13 @@ def test_a_deleted_user_looks_up_to_none_at_once(tokens, store, ryan):
     assert tokens.lookup(token) is None
 
 
-def test_a_token_never_passes_to_a_new_user_that_reuses_the_id(tokens, store, ryan):
-    """``users.id`` has no AUTOINCREMENT, so SQLite reuses the highest deleted id."""
+def test_a_token_never_passes_to_the_next_user_created(tokens, store, ryan):
+    """``users.id`` is AUTOINCREMENT (maintainer decision 2026-12-02), so a deleted user's id is
+    never given to a new user, and a token bound to the id can't pass to one."""
     token = tokens.issue(ryan)
     store.delete_user(ryan.id)
     mallory = store.create_user("mallory", "admin", hash_password("x"))
-    assert mallory.id == ryan.id  # the precondition this test exists for
+    assert mallory.id > ryan.id
     assert tokens.lookup(token) is None
 
 
@@ -538,11 +539,12 @@ def test_lookup_returns_the_users_current_fields(tokens, store, ryan):
     assert tokens.lookup(token).ip == "10.0.0.1"
 
 
-def test_a_renamed_user_must_log_in_again(tokens, store, ryan):
-    """Tokens are bound to the user's id and name (see the id-reuse test)."""
+def test_a_renamed_user_keeps_their_tokens(tokens, store, ryan):
+    """Tokens are bound to the user id only (maintainer decision 2026-12-02)."""
     token = tokens.issue(ryan)
     store.update_user(ryan.id, {"name": "ryan2"})
-    assert tokens.lookup(token) is None
+    assert tokens.lookup(token).name == "ryan2"
+    assert tokens.lookup(token).name == "ryan2"
 
 
 def test_expired_tokens_are_purged_when_tokens_are_issued(tokens, ryan, clock):

@@ -396,6 +396,32 @@ def test_bulk_load_advances_the_memory_ids_past_the_loaded_ones(store):
     assert store.create_memory({"name": "new", "memtype": "m"}).id > 7
 
 
+def test_user_ids_are_never_reused(store):
+    first = store.create_user("first", "user", "md5$")
+    store.delete_user(first.id)
+    second = store.create_user("second", "user", "md5$")
+    assert second.id > first.id  # users.id is AUTOINCREMENT (maintainer decision 2026-12-02)
+
+
+def test_user_ids_are_never_reused_after_reopening(tmp_path):
+    path = tmp_path / "memoryserves.db"
+    opened = Store.open(path)
+    first = opened.create_user("first", "user", "md5$")
+    opened.delete_user(first.id)
+    opened.close()
+    reopened = Store.open(path)
+    try:
+        assert reopened.create_user("second", "user", "md5$").id > first.id
+    finally:
+        reopened.close()
+
+
+def test_bulk_load_advances_the_user_ids_past_the_loaded_ones(store):
+    store.bulk_load([], [], [{"id": 7, "name": "u", "role": "user", "password_hash": "md5$"}], {}, [])
+    store.delete_user(7)
+    assert store.create_user("new", "user", "md5$").id > 7
+
+
 def test_bulk_loaded_keys_are_found(store):
     store.bulk_load([{"id": 1, "name": "m", "memtype": "m"}],
                     [{"id": 5, "memory_id": 1, "source": "a", "trans": "b"}], [], {}, [])

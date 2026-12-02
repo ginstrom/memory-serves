@@ -48,7 +48,8 @@ __all__ = ["KeyConflict", "NotFound", "Store"]
 
 SCHEMA_VERSION = 1
 
-# Design 5.2.2 (with the maintainer's 2026-12-02 changes: memories AUTOINCREMENT, records_key).
+# Design 5.2.2 (with the maintainer's 2026-12-02 changes: memories and users AUTOINCREMENT,
+# records_key).
 _SCHEMA = (
     "CREATE TABLE schema_version (version INTEGER NOT NULL)",
     """CREATE TABLE memories (
@@ -63,7 +64,7 @@ _SCHEMA = (
   ref_count INTEGER NOT NULL DEFAULT 0)""",
     "CREATE INDEX records_memory ON records(memory_id)",
     "CREATE INDEX records_key ON records(memory_id, source)",
-    """CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, role TEXT NOT NULL,
+    """CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, role TEXT NOT NULL,
   password_hash TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '')""",
     "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     "CREATE TABLE log (id INTEGER PRIMARY KEY, severity TEXT, at TEXT, message TEXT, user TEXT)",
@@ -720,8 +721,9 @@ class Store:
         """Load a whole data set into an empty store in one transaction, keeping every id.
 
         Items are C2 dataclasses or dicts with their fields. Record keys must be unique under
-        the loaded ``one_trans_per_source`` setting (``KeyConflict`` otherwise). The records
-        and memories AUTOINCREMENT sequences end at the highest loaded ids, so new ones get higher ids.
+        the loaded ``one_trans_per_source`` setting (``KeyConflict`` otherwise). The records,
+        memories and users AUTOINCREMENT sequences end at the highest loaded ids, so new ones
+        get higher ids.
         """
         memories = [_as_dict(m) for m in memories]
         records = [_as_dict(r) for r in records]

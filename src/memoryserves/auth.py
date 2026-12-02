@@ -156,8 +156,8 @@ class TokenStore:
 
     A token is good for ``ttl`` after its last successful lookup (sliding expiry). ``lookup``
     re-reads the user from ``store`` every time, so a deletion or role change takes effect at
-    once. A token is bound to the user's id *and* name: SQLite can reuse a deleted user's id,
-    and a token must never pass to the next user who gets it. Renaming a user ends their tokens.
+    once. A token is bound to the user id; user ids are never reused (``users.id`` is
+    AUTOINCREMENT), so a token can't pass to a later user, and a rename keeps the user's tokens.
     ``clock`` (seconds, monotonic) is injectable for tests. Thread-safe.
     """
 
@@ -166,7 +166,7 @@ class TokenStore:
         self._ttl = ttl.total_seconds()
         self._clock = clock
         self._lock = threading.Lock()
-        self._tokens: dict[str, tuple[int, str, float]] = {}  # token -> (user id, name, expires at)
+        self._tokens: dict[str, tuple[int, float]] = {}  # token -> (user id, expires at)
 
     def __len__(self) -> int:
         """The number of tokens held, expired ones not yet purged included (diagnostic)."""
@@ -177,9 +177,9 @@ class TokenStore:
         token = secrets.token_urlsafe(_TOKEN_BYTES)
         with self._lock:
             now = self._clock()
-            for old in [t for t, (_, _, expires) in self._tokens.items() if expires <= now]:
+            for old in [t for t, (_, expires) in self._tokens.items() if expires <= now]:
                 del self._tokens[old]
-            self._tokens[token] = (user.id, user.name, now + self._ttl)
+            self._tokens[token] = (user.id, now + self._ttl)
         return token
 
     def lookup(self, token: str | None) -> User | None:
@@ -190,7 +190,7 @@ class TokenStore:
             entry = self._tokens.get(token)
             if entry is None:
                 return None
-            user_id, name, expires = entry
+            user_id, expires = entry
             if self._clock() >= expires:
                 del self._tokens[token]
                 return None
@@ -198,15 +198,15 @@ class TokenStore:
         with self._lock:
             # Another lookup of this token may have slid its expiry meanwhile, so check that the
             # token is still held and unexpired, not that the entry is unchanged. A token's user
-            # id and name never change, and a revoked token is never issued again.
+            # id never changes, and a revoked token is never issued again.
             current = self._tokens.get(token)
             if current is None:
                 return None  # revoked, or expired and purged, while the store was read
             now = self._clock()
-            if now >= current[2] or user is None or user.name != name:
+            if now >= current[1] or user is None:
                 del self._tokens[token]
                 return None
-            self._tokens[token] = (user_id, name, now + self._ttl)
+            self._tokens[token] = (user_id, now + self._ttl)
         return user
 
     def revoke(self, token: str | None) -> None:
