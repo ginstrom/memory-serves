@@ -1,0 +1,38 @@
+## preferences.html
+<%inherit file="base.html" />
+
+<%def name="content()">
+
+${msg}
+
+    <h1>Edit Preferences</h1>
+
+    <form action="/editprefs" method="post">
+        <input type="hidden" name="csrf_token" value="${csrf_token}" />
+        <fieldset>
+            <input type="checkbox" name="one_trans_per_source" id="one_trans_per_source" ${'checked' if one_trans_per_source else ''} />
+            <label for="one_trans_per_source">One translation per source</label><br />
+        </fieldset>
+
+        <fieldset>
+            <h2>Normalize</h2>
+            <input type="checkbox" name="case" id="case" ${'checked' if normalize_case else ''} /> <label for="case">Case</label><br />
+            <input type="checkbox" name="width" id="width" ${'checked' if normalize_width else ''} /> <label for="width">Width</label><br />
+            <input type="checkbox" name="hira" id="hira" ${'checked' if normalize_hira else ''} /> <label for="hira">Hiragana/Katakana</label><br />
+        </fieldset>
+        <fieldset>
+            <h2>System Tray</h2>
+            <input type="checkbox" name="systray" id="systray" ${'checked' if show_systray_icon else ''} />
+            <label for="systray">Show system tray icon (requires restart of Memory Serves)</label><br />
+        </fieldset>
+        <fieldset>
+            <h2>Data Folder</h2>
+            <p>Memory Serves keeps its data in <code id="data_folder">${data_folder}</code>.
+            To use another folder, start Memory Serves with <code>--data-folder</code>.</p>
+        </fieldset>
+        <div>
+            <input type="submit" value="Submit" />
+        </div>
+    </form>
+
+</%def>

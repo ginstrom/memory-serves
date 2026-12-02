@@ -4,9 +4,9 @@
 
 Records no longer carry ``source_cmp``/``trans_cmp``; where a 2.x test checked them, the port
 checks ``norm(...)`` of the text, which is what 2.x stored there. The 2.x search page tests now
-call ``search.search_records`` on a store; the page rendering itself (template, ``dirname``,
-query-filter links) is step 05's, and those tests stay marked ``legacy_port``. Deleted tests are
-listed in the step 03 execution record.
+call ``search.search_records`` on a store; step 05 ports the page rendering (``dirname``,
+query-filter links) to ``app_client``. Deleted tests are listed in the step 03 execution
+record.
 """
 
 import datetime
@@ -19,9 +19,6 @@ from ..compat import raises
 from memoryserves import model
 from memoryserves import search
 from memoryserves import settings
-from memoryserves_2x import model as model_2x
-from memoryserves_2x import repository
-from .. import fake_cherrypy
 
 UTC = datetime.timezone.utc
 norm = settings.DEFAULT_NORMALIZER
@@ -735,65 +732,48 @@ class TestDoReplacementRegex(unittest.TestCase):
         assert result.modified_by == "Ginstrom Ryan", result.modified_by
 
 
-class SearchTester(unittest.TestCase):
-    """2.x search page tests through the 2.x handler, for step 05."""
-    def setUp(self):
-        model_2x.Data.memories = {}
-        model_2x.Data.users = {}
-        model_2x.Data.log = []
+class SearchPageTester:
+    """The memory search page through ``app_client`` (2.x ``Repository.search``)."""
 
-        self.repo = self.repotype()
+    dirname = "memories"
+    memtype = "m"
 
-        self.renderer = fake_cherrypy.FakeRenderer()
-        repository.render = self.renderer.render
+    @pytest.fixture(autouse=True)
+    def _memory(self, store):
+        self.store = store
+        self.mem = store.create_memory({"name": "test", "memtype": self.memtype, "creator": "x"})
 
-        mem = model_2x.Memory("SearchTester", "m")
-        mem.id = 1
-        model_2x.Data.memories[1] = model_2x.TranslationMemory(model_2x.mem2d(mem))
+    def search(self, client, tofind, queryfilters=()):
+        return client.get(f"/{self.dirname}/search/{self.mem.id}/1",
+                          {"tofind": tofind, "queryfilters": list(queryfilters)}).text
 
-    def add_record(self, source, trans, **kwds):
-        rec = model_2x.MemoryRecord(source, trans)
-        records = list(model_2x.Data.memories.values())[0].mem["records"]
-        key = (rec.source, rec.trans)
-        records[key] = rec
-        records[key].update(kwds)
-        return records[key]
 
-@pytest.mark.legacy_port  # step 05: the search page (dirname)
-class TestSearchGlossaries(SearchTester):
-    repotype = repository.Glossaries
+class TestSearchGlossaries(SearchPageTester):
+    dirname = "glossaries"
+    memtype = "g"
 
-    def test_dirname(self):
-        self.repo.search("1", "1", "spam", ["egg"])
+    def test_dirname(self, app_client):
+        body = self.search(app_client, "spam", ["egg"])
+        assert f'href="/glossaries/view/{self.mem.id}"' in body
 
-        dirname = self.renderer.context["dirname"]
-        assert dirname == "glossaries", self.renderer.context
 
-@pytest.mark.legacy_port  # step 05: the search page (template, dirname, links, no filter)
-class TestSearchMemoriesPage(SearchTester):
-    repotype = repository.Memories
+class TestSearchMemoriesPage(SearchPageTester):
+    def test_dirname(self, app_client):
+        body = self.search(app_client, "spam", ["egg"])
+        assert f'href="/memories/view/{self.mem.id}"' in body
 
-    def test_dirname(self):
+    def test_string_qf_to_list(self, app_client):
+        body = self.search(app_client, "spam", ["egg"])
+        base = f"/memories/search/{self.mem.id}/"
+        assert f'<p>egg (<a href="{base}?queryfilters=spam">Remove</a>)</p>' in body
+        assert f'<p>spam (<a href="{base}?queryfilters=egg">Remove</a>)</p>' in body
 
-        self.repo.search("1", "1", "spam", ["egg"])
+    def test_empty_string(self, app_client):
+        self.store.upsert_record(self.mem.id, {"source": "spam", "trans": "egg"})
+        body = self.search(app_client, "")
+        assert "Search <a href=" in body
+        assert "mainsource_0" not in body
 
-        dirname = self.renderer.context["dirname"]
-        assert dirname == "memories", self.renderer.context
-
-    def test_string_qf_to_list(self):
-        self.repo.search("1", "1", "spam", "egg")
-
-        queryfilters = self.renderer.context["queryfilters"]
-        expected = [{'removelink': '?queryfilters=spam', 'term': 'egg'}, {'removelink': '?queryfilters=egg', 'term': 'spam'}]
-        assert queryfilters == expected, queryfilters
-        assert isinstance(queryfilters[0], dict), queryfilters
-
-    def test_empty_string(self):
-        self.add_record("spam", "egg")
-        self.repo.search("1", "1", "")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
 
 class StoreSearchTester:
     """The data side of 2.x ``Repository.search``: ``search.search_records`` on a store."""

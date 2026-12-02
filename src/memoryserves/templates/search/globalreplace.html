@@ -1,0 +1,38 @@
+## search/globalreplace.html: replace in every memory and glossary
+<%inherit file="/base.html" />
+<%namespace name="parts" file="/search/_parts.html"/>
+
+<%def name="content()">
+<h1>Global Replace</h1>
+
+<div class="search-top">
+    <div class="search-main">
+${parts.replace_form(lambda name: "/globalsearch/%s" % name)}
+<div>
+% if queryfilters:
+<a href="/globalsearch/">New Search</a> |
+% endif
+<a href="/globalsearch/search-help/" id="showhelp" data-label="Replace Help">Replace Help &gt;&gt;</a>
+</div>
+${parts.replace_help()}
+    ${msg}
+    </div>
+    <div class="search-filters">
+${parts.query_filters("/globalsearch/replace/")}
+    </div>
+</div>
+
+% if found:
+<% mem = mems.get(found.memory_id) %>
+    % if mem:
+<p>In <a href="/${'memories' if mem['memtype'] == 'm' else 'glossaries'}/view/${mem['id']}/">${mem["name"]}</a></p>
+    % endif
+% endif
+${parts.replace_result()}
+
+<h2>Search</h2>
+<ul>
+    <li><a href="/globalsearch/">New Search</a></li>
+    <li><a href="/globalsearch/replace/">Replace</a></li>
+</ul>
+</%def>

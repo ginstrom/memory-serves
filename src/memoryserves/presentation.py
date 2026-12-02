@@ -1,0 +1,196 @@
+"""Templates and the helpers they use, ported from 2.1.3's ``presentation.py`` (design 5.2.5).
+
+Every template expression is HTML-escaped (``default_filters=['h']``). The only ways to put
+markup on a page are:
+
+- the ``rich`` filter, for record ``source``/``trans``/``context``: ``${record.source | n, rich}``.
+  It keeps a fixed set of formatting tags (``RICH_TAGS``), shows any other tag as text, and
+  drops disallowed attributes;
+- ``Markup`` values built in this module from escaped parts (``render_messages``,
+  ``post_button``, ``hidden_csrf``).
+
+``tests/test_web_security.py`` checks that templates use ``| n`` only as ``| n, rich``.
+"""
+
+import html
+import tempfile
+from collections.abc import Iterable, Mapping
+from html.parser import HTMLParser
+from pathlib import Path
+
+import nh3
+from mako.lookup import TemplateLookup
+from markupsafe import Markup
+
+from memoryserves import __version__
+
+TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
+
+# Felix record formatting (design 5.2.5), plus <p> and <a href> (step 05 finding: Felix's HTML
+# record editor inserts <p>, its Word add-in writes <P> paragraphs, and its Excel import writes
+# <a href> hyperlinks). See the step 05 execution record.
+RICH_TAGS = frozenset({"b", "i", "u", "sub", "sup", "br", "span", "font", "p", "a"})
+RICH_ATTRIBUTES = {"span": {"style"}, "font": {"color", "face", "size"}, "a": {"href"}}
+# CSS properties kept in a span's style (Felix writes "background:"); anything else, such as
+# position or display, is dropped so record text can't overlay the page.
+RICH_STYLE_PROPERTIES = frozenset({
+    "background", "background-color", "color", "font-family", "font-size", "font-style",
+    "font-weight", "text-decoration", "vertical-align",
+})  # fmt: skip
+RICH_URL_SCHEMES = frozenset({"http", "https", "mailto"})
+
+
+class _TagEscaper(HTMLParser):
+    """Escapes every tag, comment and declaration except ``RICH_TAGS``, so a disallowed tag
+    shows as text (``<script>`` reads ``&lt;script&gt;``) instead of vanishing."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.out: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        raw = self.get_starttag_text() or ""
+        self.out.append(raw if tag in RICH_TAGS else html.escape(raw, quote=False))
+
+    handle_startendtag = handle_starttag
+
+    def handle_endtag(self, tag):
+        raw = f"</{tag}>"
+        self.out.append(raw if tag in RICH_TAGS else html.escape(raw, quote=False))
+
+    def handle_data(self, data):
+        self.out.append(html.escape(data, quote=False))
+
+    def handle_entityref(self, name):
+        self.out.append(f"&{name};")
+
+    def handle_charref(self, name):
+        self.out.append(f"&#{name};")
+
+    def handle_comment(self, data):
+        self.out.append(html.escape(f"<!--{data}-->", quote=False))
+
+    def handle_decl(self, decl):
+        self.out.append(html.escape(f"<!{decl}>", quote=False))
+
+    def handle_pi(self, data):
+        self.out.append(html.escape(f"<?{data}>", quote=False))
+
+    def unknown_decl(self, data):
+        self.out.append(html.escape(f"<![{data}]>", quote=False))
+
+
+def _escape_disallowed_tags(text: str) -> str:
+    parser = _TagEscaper()
+    parser.feed(text)
+    parser.close()
+    return "".join(parser.out)
+
+
+def rich(text) -> Markup:
+    """Record text as safe HTML: ``RICH_TAGS`` (with ``RICH_ATTRIBUTES``) are kept, other tags
+    are shown as text, and nh3 then sanitises the result."""
+    if text is None:
+        return Markup("")
+    cleaned = nh3.clean(
+        _escape_disallowed_tags(str(text)),
+        tags=set(RICH_TAGS),
+        attributes={tag: set(attrs) for tag, attrs in RICH_ATTRIBUTES.items()},
+        filter_style_properties=set(RICH_STYLE_PROPERTIES),
+        url_schemes=set(RICH_URL_SCHEMES),
+    )
+    return Markup(cleaned)
+
+
+def format_num(num) -> str:
+    """A count with comma thousands separators (``1,001``); anything not a number as text.
+
+    2.x used the user's locale (``setlocale`` on every call); that isn't thread-safe in a
+    threaded server, so 3.x always groups with commas.
+
+    >>> format_num("spam日本語")
+    'spam日本語'
+    """
+    try:
+        inum = int(num)
+    except (ValueError, TypeError):
+        return str(num)
+    return f"{inum:,}"
+
+
+def module_directory() -> Path:
+    """Compiled templates go under the user's temp folder, not the install folder.
+
+    The folder is per version, so an upgrade never runs modules compiled from older templates.
+    """
+    return Path(tempfile.gettempdir()) / "MemoryServes" / f"templates-{__version__}"
+
+
+_lookup = TemplateLookup(
+    directories=[str(TEMPLATE_DIR)],
+    module_directory=str(module_directory()),
+    default_filters=["h"],
+    imports=["from memoryserves.presentation import rich"],
+    output_encoding="utf-8",
+    encoding_errors="replace",
+    input_encoding="utf-8",
+    strict_undefined=False,
+)
+
+
+def lookup() -> TemplateLookup:
+    return _lookup
+
+
+def render(template: str, context: Mapping) -> bytes:
+    """The template rendered with ``context``, as UTF-8 bytes."""
+    return _lookup.get_template(template).render(**context)
+
+
+# ---------------------------------------------------------------------------- markup helpers
+
+_MESSAGE_FORMATS = {
+    "success": '<div class="success">{text}{link}</div>',
+    "info": (
+        '<div class="ui-widget" style="margin-top: 10px; margin-bottom: 10px;">'
+        '<div class="ui-state-highlight ui-corner-all" style="padding: 0 .7em;">'
+        '<p><span class="ui-icon ui-icon-info" style="float: left; margin-right: .3em; margin-top: .3em"></span>'
+        "{text}{link}</p></div></div>"
+    ),
+    "error": (
+        '<div class="ui-widget" style="margin-top: 10px; margin-bottom: 10px;">'
+        '<div class="ui-state-error ui-corner-all" style="padding: 0 .7em;">'
+        '<p><span class="ui-icon ui-icon-alert" style="float: left; margin-right: .3em; margin-top: .3em"></span>'
+        "{text}{link}</p></div></div>"
+    ),
+}
+
+
+def render_messages(messages: Iterable) -> Markup:
+    """Flash messages ``(kind, text[, (href, label)])`` as HTML; every part is escaped."""
+    parts = []
+    for message in messages:
+        kind, text = message[0], message[1]
+        link = Markup("")
+        if len(message) > 2 and message[2]:
+            href, label = message[2]
+            link = Markup(' <a href="{}" style="color:blue">{}</a>').format(href, label)
+        fmt = Markup(_MESSAGE_FORMATS.get(kind, _MESSAGE_FORMATS["info"]))
+        parts.append(fmt.format(text=text, link=link))
+    return Markup("\n").join(parts)
+
+
+def hidden_csrf(token: str) -> Markup:
+    return Markup('<input type="hidden" name="csrf_token" value="{}" />').format(token)
+
+
+def post_button(action: str, label: str, *, csrf_token: str, form_id: str | None = None,
+                button_class: str = "linkbutton", **fields) -> Markup:
+    """A one-button POST form (replaces 2.x GET links that changed data). Values are escaped."""
+    hidden = [hidden_csrf(csrf_token)]
+    hidden += [Markup('<input type="hidden" name="{}" value="{}" />').format(k, v) for k, v in fields.items()]
+    id_attr = Markup(' id="{}"').format(form_id) if form_id else Markup("")
+    return Markup(
+        '<form method="post" action="{action}" class="inline"{id_attr}>{hidden}'
+        '<button type="submit" class="{button_class}">{label}</button></form>'
+    ).format(action=action, id_attr=id_attr, hidden=Markup("").join(hidden), button_class=button_class, label=label)

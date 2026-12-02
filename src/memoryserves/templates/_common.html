@@ -1,0 +1,156 @@
+## Shared page parts. Every expression is escaped; see presentation.py.
+<%def name="head_assets()">
+    <link rel="shortcut icon" href="/favicon.ico" type="image/vnd.microsoft.icon" />
+    <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon" />
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <link rel="stylesheet" type="text/css" href="/media/style.css" media="screen"/>
+    <link rel="stylesheet" type="text/css" href="/media/css/jquery-ui-1.13.3.min.css" />
+    <script type="text/javascript" src="/media/js/jquery-3.7.1.min.js"></script>
+    <script type="text/javascript" src="/media/js/jquery-ui-1.13.3.min.js"></script>
+    <script type="text/javascript" src="/media/memoryserves.js"></script>
+</%def>
+<%def name="nav()">
+        <div id="menubar">
+            <ul id="nav">
+                <li><a href="/">Home</a> </li>
+                <li><a href="/memories/">Memories</a> </li>
+                <li><a href="/glossaries/">Glossaries</a></li>
+                <li><a href="/globalsearch/">Global Search</a></li>
+                <li><a href="/help/">Help</a></li>
+                % if logged_in:
+                <li><a href="/users/view/${user.id}">${user.name}</a></li>
+                <li>${post_button("/users/logout/", "Log Out", next=current_page)}</li>
+                % else:
+                <li><a href="${login_link}">Log In</a></li>
+                % endif
+                % if is_admin:
+                <li>${post_button("/exit/", "Quit", form_id="quit_form")}</li>
+                % endif
+            </ul>
+        </div>
+</%def>
+<%def name="footer()">
+    <div id="footer">
+        <p><a href="http://felix-cat.com/tools/memory-serves/" title="Visit the Memory Serves website">Memory Serves</a> version ${version}
+        | Copyright &copy; GITS
+        | <a href="/admin/">Admin</a>
+        </p>
+    </div>
+</%def>
+<%def name="connection(memory_id)">
+<span class="connection"><input type="text" readonly="readonly" class="connection" size="45" value="${connection_string(memory_id)}" />
+<button type="button" class="copy">Copy</button></span>
+</%def>
+<%def name="paginator(link)">
+<p class="paginator">
+    % if has_prev:
+        <a href="${link(1)}" title="Go to first page">&lt;&lt;</a>
+        <a href="${link(prev_page)}" title="Go to previous page">&lt;</a>
+    % endif
+
+    % for num in pages:
+        % if num == page:
+        <span class="this-page" title="Current page">${num}</span>
+        % else:
+        <a href="${link(num)}" title="Go to page ${num}">${num}</a>
+        % endif
+    % endfor
+
+    % if has_next:
+        <a href="${link(next_page)}" title="Go to next page">&gt;</a>
+        <a href="${link(last_page)}" title="Go to last page">&gt;&gt;</a>
+    % endif
+
+    <span style="padding-left:20px;">Page ${page} of ${num_pages}</span>
+</p>
+</%def>
+## The record rows of the browse and search pages, with in-place editing.
+<%def name="record_rows(records, first_num, show_memory=False)">
+    <table>
+        <tr>
+            <th>&nbsp;</th>
+            <th>Source</th>
+            <th>Trans</th>
+        </tr>
+    % for num, record in enumerate(records):
+        <tr id="row_${num}">
+            <td rowspan="2">${first_num + num}</td>
+            <td id="mainsource_${num}">${record.source | n, rich}</td>
+            <td id="maintrans_${num}">${record.trans | n, rich}</td>
+        </tr>
+        <tr id="row_b${num}">
+            <td colspan="2">
+            % if can("rec_update"):
+                <a href="/records/edit/${record.memory_id}/${record.id}" id="edit_${num}" class="edit-toggle" data-num="${num}">Edit</a> |
+            % endif
+            % if can("rec_delete"):
+                ${post_button("/records/delete/%s/%s/" % (record.memory_id, record.id), "Delete", next=current_page)} |
+            % endif
+                <a href="/records/view/${record.memory_id}/${record.id}" id="view_${num}" class="details-toggle" data-num="${num}">Details &gt;&gt;</a>
+            % if show_memory:
+                <% mem = mems.get(record.memory_id) %>
+                % if mem:
+                | <a href="/${'memories' if mem['memtype'] == 'm' else 'glossaries'}/view/${mem['id']}/">${mem["name"]}</a>
+                % endif
+            % endif
+                <div id="item_${num}" style="display:none;">
+                    <table class="props">
+                        <tr><th>Source</th><td id="source_${num}">${record.source | n, rich}</td></tr>
+                        <tr><th>Translation</th><td id="trans_${num}">${record.trans | n, rich}</td></tr>
+                        <tr><th>Context</th><td id="context_${num}">${record.context | n, rich}</td></tr>
+                        <tr><th>Reliability</th><td id="rel_${num}">${record.reliability}</td></tr>
+                        <tr><th>Validated</th><td id="val_${num}">${record.validated}</td></tr>
+                        <tr><th>Ref count</th><td id="ref_${num}">${record.ref_count}</td></tr>
+                        <tr><th>Date created</th><td id="created_${num}">${record.date_created}</td></tr>
+                        <tr><th>Created by</th><td id="created_by_${num}">${record.created_by}</td></tr>
+                        <tr><th>Last modified</th><td id="modified_${num}">${record.last_modified}</td></tr>
+                        <tr><th>Modified by</th><td id="modified_by_${num}">${record.modified_by}</td></tr>
+                    </table>
+                </div>
+            % if can("rec_update"):
+                <form id="edit_form_${num}" class="inplace-edit" style="display:none;" method="post"
+                      action="/records/editinplace/${record.memory_id}/${record.id}" data-num="${num}">
+                    <input type="hidden" name="csrf_token" value="${csrf_token}" />
+                    <fieldset>
+                    <table class="form">
+                        <tr>
+                            <td><label for="edit_source_${num}">Source</label></td>
+                            <td><textarea name="source" id="edit_source_${num}">${record.source}</textarea></td>
+                        </tr>
+                        <tr>
+                            <td><label for="edit_trans_${num}">Translation</label></td>
+                            <td><textarea name="trans" id="edit_trans_${num}">${record.trans}</textarea></td>
+                        </tr>
+                        <tr>
+                            <td><label for="edit_context_${num}">Context</label></td>
+                            <td><textarea name="context" id="edit_context_${num}">${record.context}</textarea></td>
+                        </tr>
+                        <tr>
+                            <td><label for="edit_reliability_${num}">Reliability</label></td>
+                            <td>
+                                <select name="reliability" id="edit_reliability_${num}">
+                                    % for i in range(10):
+                                    <option value="${i}" ${'selected' if i == record.reliability else ''}>${i}</option>
+                                    % endfor
+                                </select>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td></td>
+                            <td>
+                                <input type="checkbox" name="validated" value="true" id="edit_validated_${num}" ${'checked' if record.validated else ''} /> Validated<br />
+                            </td>
+                        </tr>
+                    </table>
+                    </fieldset>
+                    <br clear="all" />
+                    <div style="float:right;">
+                        <input type="submit" value="Edit" id="edit_submit_${num}"/>
+                    </div>
+                </form>
+            % endif
+            </td>
+        </tr>
+    % endfor
+    </table>
+</%def>

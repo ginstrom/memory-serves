@@ -1,0 +1,22 @@
+## merge.html
+<%inherit file="base.html" />
+
+<%def name="content()">
+
+    <h1>Upload and Merge with '${item["name"]}'</h1>
+
+    <form action="/${dirname}/submitmerge/${item["id"]}" method="post" enctype="multipart/form-data" style="width:600px; margin-top:20px;">
+        <input type="hidden" name="csrf_token" value="${csrf_token}" />
+        <fieldset style="width:100%;">
+        <label for="file_input">filename:</label>
+        <input id="file_input" type="file" name="memory_file" />
+        <input type="submit" value="Upload" id="submit" />
+        </fieldset>
+    </form>
+
+    ${msg}
+
+    <hr />
+
+    <p><a href="/${dirname}/">List all ${dirname}</a></p>
+</%def>

@@ -774,6 +774,20 @@ def test_log_newest_first_with_limit(store):
     assert store.list_log(limit=1)[0].user == ""
 
 
+def test_clear_log_removes_every_entry_and_nothing_else(store, mem):
+    """Extra to C2, for the web UI's "Clear Log" (2.x ``Log.clear``)."""
+    add(store, mem.id, "a", "b")
+    store.set_setting("normalize_case", False)
+    for i in range(3):
+        store.add_log("info", f"m{i}")
+    store.clear_log()
+    assert store.list_log() == []
+    assert store.memory_size(mem.id) == 1
+    assert store.get_setting("normalize_case") is False
+    store.add_log("info", "after")
+    assert [e.message for e in store.list_log()] == ["after"]
+
+
 # ---------------------------------------------------------------------------- concurrency
 
 

@@ -1,0 +1,60 @@
+## repo_index.html: the memories and glossaries lists (memories/index.html, glossaries/index.html)
+<%inherit file="/base.html" />
+<%namespace name="common" file="/_common.html"/>
+
+<%def name="content()">
+
+${msg}
+
+<h1>${title_string}</h1>
+
+% if items:
+    <table>
+        <tr>
+            <th>Name</th>
+            <th>Size</th>
+            <th>Connection string</th>
+            <th>Actions</th>
+        </tr>
+    % for item in items:
+        <% id = item["id"] %>
+        <tr>
+            <td><a href="/${dirname}/view/${id}">${item["name"]}</a></td>
+            <td align="right">${format(item["size"])}</td>
+            <td>${common.connection(id)}</td>
+            <td>
+                <a href="/${dirname}/download/${id}">Download</a>
+                | <a href="/${dirname}/download-tmx/${id}">TMX...</a>
+                | <a href="/${dirname}/view/${id}">View</a>
+                | <a href="/${dirname}/browse/${id}/1">Browse</a>
+                | <a href="/${dirname}/search/${id}">Search</a>
+            % if can("tm_update"):
+                <br /> <a href="/${dirname}/edit/${id}">Edit</a>
+            % endif
+            % if can("tm_delete"):
+                | <form method="post" action="/${dirname}/delete/${id}" class="inline confirm-delete" data-dialog="dialog_${id}">
+                    <input type="hidden" name="csrf_token" value="${csrf_token}" />
+                    <button type="submit" class="linkbutton" id="delete_${id}">Delete</button></form>
+            % endif
+            </td>
+        </tr>
+    % endfor
+    </table>
+
+% for item in items:
+<div id="dialog_${item["id"]}" title="Delete ${item["name"]}" style="display:none;">
+    <p><span class="ui-icon ui-icon-alert" style="float:left; margin:0 7px 20px 0;"></span>The ${type_name.lower()} and all records in it will be permanently deleted and cannot be recovered. Are you sure?</p>
+</div>
+% endfor
+
+% else:
+    <p style="color:#888;">No ${title_string.lower()}</p>
+% endif
+
+<h2>Other Actions</h2>
+<ul>
+    <li><a href="/${dirname}/add">Upload a ${type_name.lower()}</a></li>
+    <li><a href="/${dirname}/create">Create a new ${type_name.lower()}</a></li>
+</ul>
+
+</%def>

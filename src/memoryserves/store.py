@@ -705,6 +705,10 @@ class Store:
             )
         )
 
+    def clear_log(self) -> None:
+        """Delete every log entry. Extra to C2, for the web UI's "Clear Log"."""
+        self._write(lambda con: (con.execute("DELETE FROM log"), None))
+
     def list_log(self, limit: int = 200) -> list[LogEntry]:
         """The newest ``limit`` entries, newest first."""
         rows = self._conn().execute(

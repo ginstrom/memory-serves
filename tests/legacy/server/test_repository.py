@@ -4,15 +4,17 @@ Unit tests for the `repository` module
 
 Step 03 ports the record-key and record parts: memory creation (``Store.create_memory``), the
 one-translation-per-source key (``Store`` setting) and the memory search-and-replace data side
-(``search.replace_find``/``replace_record``/``replace_all``). The pages, uploads and downloads
-are steps 05 and 08, and those tests stay marked ``legacy_port``. Deleted tests are listed in the
-step 03 execution record.
+(``search.replace_find``/``replace_record``/``replace_all``). Step 05 ports the pages and
+uploads (``TestRepository``, ``TestMerge``, ``TestMemories``, ``TestGlossaries``,
+``TestMergeUpload``) to ``app_client``; the download internals are step 08's and stay marked
+``legacy_port``. Deleted tests are listed in the step 03 and 05 execution records.
 """
 
 import unittest
 import datetime
 import io as StringIO
 import logging
+import xml.etree.ElementTree as ET
 
 from ..compat import raises
 from lxml import objectify
@@ -31,6 +33,9 @@ from memoryserves_2x import repository
 from memoryserves import search as search_3
 from ..data import GLOSS_1
 import pytest
+
+from memoryserves import __version__, auth
+from tests.conftest import Upload
 
 UTC = datetime.timezone.utc
 
@@ -111,32 +116,24 @@ class Source:
         self.filename = name
         self.file = StringIO.StringIO(text)
 
-@pytest.mark.legacy_port  # step 05: adding an uploaded Felix memory file
-class TestRepository(unittest.TestCase):
-    def setUp(self):
-        model.Data.memories = {}
-        model.Data.next_id = 1
+class TestRepository:
+    """Uploading a Felix file (2.x ``Repository.add_repo``), through the upload form."""
 
-    def test_add_gloss1(self):
-        source = Source("spam.xml", GLOSS_1)
-        repo = repository.Repository("memory")
-        repo.add_repo(source)
-        # 10 records plus the memory
-        assert len(model.Data.memories[1].mem["records"]) == 10, len(model.Data.memories[1].mem["records"])
+    def upload(self, app_client, name, text, dirname="memories"):
+        return app_client.post(f"/{dirname}/add", {"memory_file": Upload(name, text.encode("utf-8")),
+                                                   "csrf_token": app_client.token()})
 
-    def test_add_mem1(self):
-        text = MEM_1
+    def test_add_gloss1(self, george, store):
+        self.upload(george, "spam.xml", GLOSS_1, "glossaries")
+        (mem,) = store.list_memories()
+        assert store.memory_size(mem.id) == 10
 
-        source = Source("egg.xml", text)
-        repo = repository.Repository("memory")
-        repo.add_repo(source)
-
-        records = model.Data.memories[1].mem["records"]
-        assert len(records) == 1, records
-        record = list(records.values())[0]
-        assert record.id == 1, record
-
-
+    def test_add_mem1(self, george, store):
+        self.upload(george, "egg.xml", MEM_1)
+        (mem,) = store.list_memories()
+        (record,) = store.find_records(mem.id, lambda r: True, None)
+        assert (record.source, record.trans) == ("source 1", "trans 1")
+        assert mem.creator == "Owner"
 
 
 @pytest.mark.legacy_port  # step 08: Felix XML download
@@ -479,287 +476,150 @@ class RepoTester(unittest.TestCase):
         return rec
 
 
-@pytest.mark.legacy_port  # step 05: the merge page
-class TestMerge(RepoTester):
-    memtype = "m"
-    classtype = repository.Memories
+@pytest.fixture
+def page_mem(store):
+    return store.create_memory({"name": "RepoTester", "memtype": "m", "creator": "x"})
+
+
+@pytest.fixture
+def page_gloss(store):
+    return store.create_memory({"name": "RepoTester", "memtype": "g", "creator": "x"})
+
+
+@pytest.fixture
+def george(app_client, store):
+    store.create_user("George", "admin", auth.hash_password("secret"))
+    app_client.login("George", "secret")
+    return app_client
+
+
+def page_add_record(store, mem, source, trans, **kwds):
+    return store.upsert_record(mem.id, {"source": source, "trans": trans, **kwds})[0]
+
+
+class TestMerge:
+    def test_has_privs(self, george, page_mem):
+        body = george.get(f"/memories/merge/{page_mem.id}").text
+        assert "Upload and Merge with 'RepoTester'" in body
+
+    def test_memory_missing(self, george, page_mem):
+        assert george.get("/memories/merge/11").location == "/memories/"
+
+    def test_no_privs(self, app_client, page_mem):
+        assert app_client.get(f"/memories/merge/{page_mem.id}").location.startswith("/users/login/")
+
+
+class TestMemories:
+    def test_edit_not_admin(self, app_client, page_mem):
+        assert app_client.get(f"/memories/edit/{page_mem.id}").location.startswith("/users/login/")
+
+    def test_searchdownload_empty(self, app_client, page_mem):
+        response = app_client.get(f"/memories/searchdownload/{page_mem.id}", {"queryfilters": "does not exist"})
+        assert response.header("Content-Type").startswith("application/xml")
+        root = ET.fromstring(response.body)
+        assert root.findtext("head/creator") == "anonymous"
+        assert root.findtext("head/creation_tool") == "MemoryServes"
+        assert root.findtext("head/creation_tool_version") == __version__
+        assert root.findtext("head/num_records") == "0"
+        assert root.findtext("head/locked") == "false"
+        assert root.findtext("head/is_memory") == "true"
+        assert list(root.find("records")) == []
+
+    def test_searchdownload_two_records_one_match(self, app_client, store, page_mem):
+        page_add_record(store, page_mem, "xxx", "yyy")
+        page_add_record(store, page_mem, "aaa", "bbb")
+        response = app_client.get(f"/memories/searchdownload/{page_mem.id}", {"queryfilters": "xxx"})
+        root = ET.fromstring(response.body)
+        assert len(root.find("records")) == 1
+
+    def test_edit(self, george, page_mem):
+        assert "<h1>Edit Memory</h1>" in george.get(f"/memories/edit/{page_mem.id}").text
+
+    def test_browse(self, app_client, page_mem):
+        assert "No records" in app_client.get(f"/memories/browse/{page_mem.id}/1").text
+
+    def test_browse_with_records(self, app_client, store, page_mem):
+        page_add_record(store, page_mem, "foo", "bar")
+        body = app_client.get(f"/memories/browse/{page_mem.id}/1").text
+        assert '<td id="mainsource_0">foo</td>' in body
+
+    def test_search_with_records(self, app_client, store, page_mem):
+        page_add_record(store, page_mem, "foo", "bar")
+        page_add_record(store, page_mem, "spam", "egg")
+        body = app_client.get(f"/memories/search/{page_mem.id}/1", {"tofind": "foo"}).text
+        assert '<td id="mainsource_0">foo</td>' in body
+        assert "spam" not in body
+
+    def test_view(self, app_client, page_mem):
+        assert "<h1>RepoTester</h1>" in app_client.get(f"/memories/view/{page_mem.id}").text
+
+    def test_view_doesnt_exist(self, app_client, page_mem):
+        response = app_client.get("/memories/view/2")
+        assert response.location == "/memories/"
+        assert "Memory with id 2 not found" in app_client.get("/memories/").text
+
+    def test_index(self, app_client, page_mem):
+        assert "<h1>Memories</h1>" in app_client.get("/memories/").text
+
+    def test_create(self, george):
+        assert "<h1>Create Memory</h1>" in george.get("/memories/create").text
+
+    def test_delete_not_admin(self, app_client, store, page_mem):
+        """2.x redirected to the view page; 3.x sends every missing privilege to the login page."""
+        response = app_client.submit(f"/memories/delete/{page_mem.id}")
+        assert response.location.startswith("/users/login/")
+        assert store.get_memory(page_mem.id) is not None
+
+    def test_delete(self, george, store, page_mem):
+        response = george.submit(f"/memories/delete/{page_mem.id}")
+        assert response.location == "/memories/"
+        entry = store.list_log()[0]
+        assert (entry.message, entry.severity, entry.user) == ("Deleted memory RepoTester", "info", "George")
+        assert f"Deleted memory RepoTester (id: {page_mem.id})" in george.get("/memories/").text
+
+    def test_submittmx_default(self, app_client, page_mem):
+        response = app_client.get(f"/memories/submittmx/{page_mem.id}", {"source": "Default", "trans": "Japanese"})
+        assert 'action="/memories/submittmx/' in response.text
+
+    def test_submittmx(self, app_client, page_mem):
+        response = app_client.get(f"/memories/submittmx/{page_mem.id}", {"source": "English", "trans": "Japanese"})
+        assert response.header("Content-Disposition").startswith('attachment; filename="RepoTester.tmx"')
+
+    def test_submitedit(self, george, store, page_mem):
+        response = george.submit(f"/memories/submitedit/{page_mem.id}", {"name": "FRANK", "creator": "GOD"})
+        assert response.location == f"/memories/view/{page_mem.id}"
+        mem = store.get_memory(page_mem.id)
+        assert (mem.name, mem.creator) == ("FRANK", "GOD")
+
+    def test_submitcreate(self, george, store):
+        info = dict(name="SUBMITCREATE", client="TEST", source_language="SOURCE_TEST",
+                    target_language="TARGET_TEST", notes="NOTES")
+        response = george.submit("/memories/submitcreate", info)
+        mem = [m for m in store.list_memories() if m.name == "SUBMITCREATE"][0]
+        assert response.location == f"/memories/view/{mem.id}"
+        assert "Created memory SUBMITCREATE" in george.get(response.location).text
+        assert (mem.client, mem.source_language, mem.target_language, mem.notes) == (
+            "TEST", "SOURCE_TEST", "TARGET_TEST", "NOTES")
+
+    def test_add(self, george):
+        assert "<title>Memory Serves :: Memories :: Add New</title>" in george.get("/memories/add").text
+
+    def test_add_bad_mem(self, george):
+        body = george.post("/memories/add", {"memory_file": "foo", "csrf_token": george.token()}).text
+        assert "<title>Memory Serves :: Memories :: Add New</title>" in body
+        assert "Please select a file to upload" in body
+
+    def test_add_with_mem(self, george):
+        body = george.post("/memories/add", {"memory_file": Upload("egg.xml", MEM_1.encode()),
+                                             "csrf_token": george.token()}).text
+        assert "egg.xml" in body
+
+    def test_search_help(self, app_client):
+        assert "<title>Search Help :: Memory Serves</title>" in app_client.get("/memories/search_help").text
+
+    def test_replace(self, app_client, page_mem):
+        assert "<h1>Replace in" in app_client.get(f"/memories/replace/{page_mem.id}").text
 
-    def test_has_privs(self):
-        self.repo.merge("1")
-        assert self.renderer.page == "merge.html", self.renderer.page
-
-    @raises(fake_cherrypy.FakeCherryPy.HTTPRedirect)
-    def test_memory_missing(self):
-        self.repo.merge("11")
-
-@pytest.mark.legacy_port  # step 05: memory pages (step 08: downloads)
-class TestMemories(RepoTester):
-    memtype = "m"
-    classtype = repository.Memories
-
-    @raises(fake_cherrypy.FakeCherryPy.HTTPRedirect)
-    def test_edit_not_admin(self):
-        self.repo.edit("1")
-
-    def test_searchdownload_empty(self):
-        repository.render = self.old_render
-        content = self.repo.searchdownload("1", ["does not exist"])
-
-        headers = repository.cherrypy.response.headers
-        assert headers['Content-Type'] == 'application/xml', headers
-        assert headers['Content-Length'] == len(content), headers
-
-        print(content)
-        tree = objectify.parse(StringIO.StringIO(content))
-        root = tree.getroot()
-
-        mem = model.Data.memories[1].mem
-        assert root.head.creator.text == "Ryan-PC", root.head.creator.text
-        assert root.head.creation_tool.text == "MemoryServes", root.head.creation_tool.text
-        assert root.head.creation_tool_version.text == model.VERSION, root.head.creation_tool_version.text
-        assert root.head.num_records.text == "0", root.head.num_records.text
-        assert root.head.locked.text == "false", root.head.locked.text
-        assert root.head.is_memory.text == "true", root.head.is_memory.text
-        assert root.records.getchildren() == [], root.records
-
-
-    def test_searchdownload_two_records_one_match(self):
-        repository.render = self.old_render
-
-        records = model.Data.memories[1].mem["records"]
-        records[model.MAKE_KEY(dict(source="xxx", trans="uuu"))] = model.MemoryRecord(source="xxx",
-                                         trans="yyy",
-                                         id=1)
-        records[model.MAKE_KEY(dict(source="aaa", trans="bbb"))] = model.MemoryRecord(source="aaa",
-                                         trans="bbb",
-                                         id=2)
-
-        content = self.repo.searchdownload("1", ["xxx"])
-
-        headers = repository.cherrypy.response.headers
-        assert headers['Content-Type'] == 'application/xml', headers
-        assert headers['Content-Length'] == len(content), headers
-
-        tree = objectify.parse(StringIO.StringIO(content))
-        root = tree.getroot()
-
-        assert root.head.creator.text == "Ryan-PC", root.head.creator.text
-        assert len(root.records) == 1, root.records
-
-
-    def test_edit(self):
-        adminuser = self.adduser("George", "admin", "secret")
-        cherrybase.cherrypy.session["user"] = adminuser
-
-        self.repo.edit("1")
-
-        del cherrybase.cherrypy.session["user"]
-        assert self.renderer.page == "edit_repo.html", self.renderer.page
-
-    def test_browse(self):
-
-        self.repo.browse("1", "1")
-
-        assert self.renderer.page == "browse.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    def test_browse_with_records(self):
-        mem = model.Data.memories[1].mem
-        rec1 = model.MemoryRecord("foo", "bar")
-        mem["records"][(rec1.source, rec1.trans)] = rec1
-
-        self.repo.browse("1", "1")
-        assert self.renderer.page == "browse.html", self.renderer.page
-        assert self.renderer.context["records"] == [rec1], self.renderer.context
-
-    def test_search_with_records(self):
-        mem = model.Data.memories[1].mem
-        rec1 = model.MemoryRecord("foo", "bar")
-        mem["records"][(rec1.source, rec1.trans)] = rec1
-
-        self.repo.search("1", "1", "foo")
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [rec1], self.renderer.context
-
-    def test_view(self):
-
-        self.repo.view("1")
-
-        assert self.renderer.page == "view.html", self.renderer.page
-
-    def test_view_doesnt_exist(self):
-
-        try:
-            self.repo.view("2")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/memories/", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        message = repository.cherrypy.session["msgs"][0]
-        assert "Memory with id 2 not found" in message, message
-        assert '<div class="ui-state-error ui-corner-all"' in message, message
-
-    def test_index(self):
-
-        self.repo.index()
-
-        assert self.renderer.page == "memories/index.html", self.renderer.page
-
-    def test_create(self):
-
-        self.repo.create()
-
-        assert self.renderer.page == "create_repo.html", self.renderer.page
-
-    def test_delete_not_admin(self):
-        try:
-            self.repo.delete("1")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/memories/view/1", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        expected = " ".join("""<div class="error">
-                                 You must be an admin to delete memories.
-                                 </div>""".split())
-        actual = " ".join(repository.cherrypy.session["msgs"][0].split())
-        assert expected == actual, (expected, actual)
-
-    def test_delete(self):
-        adminuser = self.adduser("George", "admin", "secret")
-        cherrybase.cherrypy.session["user"] = adminuser
-
-        try:
-            self.repo.delete("1")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/memories/", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        log = model.Data.log[-1]
-        assert log["message"] == "Deleted memory RepoTester", log
-        assert log["severity"] == "info", log
-        assert log["user"] == "George", log
-
-        expected = " ".join("""<div class="success">
-                                 Deleted memory RepoTester (id: 1)
-                                 </div>""".split())
-        actual = " ".join(repository.cherrypy.session["msgs"][0].split())
-        assert expected == actual, (expected, actual)
-
-    def test_submittmx_default(self):
-
-        self.repo.submittmx(str(self.mem.id), "Default", "Japanese")
-        assert self.renderer.page == "download_tmx.html", self.renderer.page
-
-    def test_submittmx(self):
-
-        self.repo.submittmx(str(self.mem.id), "English", "Japanese")
-
-        headers = repository.cherrypy.response.headers
-        assert headers['filename'] == 'application/xml', headers
-        disp =  'attachment; filename=RepoTester.tmx'
-        assert headers['Content-Disposition'] == disp, headers
-
-
-    def test_submitedit(self):
-
-        try:
-            self.repo.submitedit(str(self.mem.id), name="FRANK", creator="GOD")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/memories/view/%s" % self.mem.id, details.dest
-        else:
-            assert False, "Should have thrown"
-
-        cherrybase.cherrypy.session = {}
-
-        mem = model.Data.memories[1].mem
-        assert mem["name"] == "FRANK", mem
-        assert mem["creator"] == "GOD", mem
-
-
-    def test_submitcreate(self):
-
-        info = dict(name="SUBMITCREATE",
-                 client="TEST",
-                 source_language="SOURCE_TEST",
-                 target_language="TARGET_TEST",
-                 notes="NOTES")
-
-        model.Data.memories[500] = {}
-
-        try:
-            self.repo.submitcreate(**info)
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/memories/view/501", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        assert 501 in model.Data.memories, list(model.Data.memories.keys())
-
-        expected = " ".join("""<div class="success">
-                                 Created memory SUBMITCREATE
-                                 </div>""".split())
-        actual = " ".join(repository.cherrypy.session["msgs"][0].split())
-        assert expected == actual, (expected, actual)
-
-        cherrybase.cherrypy.session = {}
-
-        mem = model.Data.memories[501].mem
-        assert mem["name"] == "SUBMITCREATE", mem
-        assert mem["client"] == "TEST", mem
-        assert mem["source_language"] == "SOURCE_TEST", mem
-        assert mem["target_language"] == "TARGET_TEST", mem
-        assert mem["notes"] == "NOTES", mem
-        assert mem["id"] == 501, mem
-
-    def test_add(self):
-        self.repo.add()
-
-        assert self.renderer.page == "memories/add.html", self.renderer.page
-        context = self.renderer.context
-        assert context["title"] == "Memory Serves :: Memories :: Add New", context
-
-    def test_add_bad_mem(self):
-        self.repo.add("foo")
-
-        assert self.renderer.page == "memories/add.html", self.renderer.page
-        context = self.renderer.context
-        assert context["title"] == "Memory Serves :: Memories :: Add New", context
-        assert "Failed to add memory: 'str' object has no attribute 'filename'" in context["msg"], context
-
-    def test_add_with_mem(self):
-        text = MEM_EMPTY
-
-        source = Source("egg.xml", text)
-        self.repo.add(source)
-
-        assert self.renderer.page == "memories/add.html", self.renderer.page
-        context = self.renderer.context
-        assert context["title"] == "Memory Serves :: Memories :: Add New", context
-        assert "egg.xml" in context["msg"], context
-
-    def test_search_help(self):
-        self.repo.search_help()
-
-        assert self.renderer.page == "search/help.html", self.renderer.page
-        context = self.renderer.context
-        assert context["title"] == "Search Help :: Memory Serves", context
-
-    def test_replace(self):
-        self.repo.replace("1")
-
-        assert self.renderer.page == "search/replace.html", self.renderer.page
-        context = self.renderer.context
-        assert context["replacefrom"] == "", context
-
-    def test_replace_queryfilters(self):
-        self.repo.replace("1", ["foo"])
-
-        assert self.renderer.page == "search/replace.html", self.renderer.page
-        context = self.renderer.context
-        assert context["queryfilters"] == [{'removelink': '', 'term': 'foo'}], context["queryfilters"]
 
 @pytest.mark.legacy_port  # step 08: Felix XML download
 class TestDownload(RepoTester):
@@ -851,68 +711,34 @@ class TestDownloadTmx(RepoTester):
             assert e == a, (e, a)
 
 
-@pytest.mark.legacy_port  # step 05: glossary pages
-class TestGlossaries(RepoTester):
-    memtype = "g"
-    classtype = repository.Glossaries
+class TestGlossaries:
+    def test_browse(self, app_client, page_gloss):
+        assert app_client.get(f"/glossaries/browse/{page_gloss.id}/1").status == 200
 
-    def test_browse(self):
+    def test_view(self, app_client, page_gloss):
+        assert "<h1>RepoTester</h1>" in app_client.get(f"/glossaries/view/{page_gloss.id}").text
 
-        self.repo.browse("1", "1")
+    def test_index(self, app_client, page_gloss):
+        assert "<h1>Glossaries</h1>" in app_client.get("/glossaries/").text
 
-        assert self.renderer.page == "browse.html", self.renderer.page
+    def test_add(self, george):
+        assert "<title>Memory Serves :: Glossaries :: Add New</title>" in george.get("/glossaries/add").text
 
-    def test_view(self):
-
-        self.repo.view("1")
-
-        assert self.renderer.page == "view.html", self.renderer.page
-
-    def test_index(self):
-
-        self.repo.index()
-
-        assert self.renderer.page == "glossaries/index.html", self.renderer.page
+    def test_create_add_msg(self, george, store):
+        body = george.post("/glossaries/add", {"memory_file": Upload("foo.xml", MEM_1.encode()),
+                                                "csrf_token": george.token()}).text
+        mem = store.list_memories()[0]
+        assert "Added glossary: foo.xml (1 records)" in body
+        assert f'href="/glossaries/view/{mem.id}"' in body
 
 
-    def test_add(self):
-        self.repo.add()
-
-        assert self.renderer.page == "glossaries/add.html", self.renderer.page
-        context = self.renderer.context
-        assert context["title"] == "Memory Serves :: Glossaries :: Add New", context
-
-    def test_create_add_msg(self):
-        item = dict(name="foo",
-                    memtype="g",
-                    id=1)
-        head = dict(a=1, b=2, c=3)
-        message = self.repo.create_add_msg(item, head)
-        assert "Added" in message, message
-
-
-@pytest.mark.legacy_port  # step 05: merging an uploaded Felix memory file
-class TestMergeUpload(RepoTester):
-    memtype = "m"
-    classtype = repository.Memories
-
-    def test_add_mem1(self):
-        text = MEM_1
-
-        source = Source("egg.xml", text)
-        repo = repository.Repository("memory")
-        repo.title_string = "foo"
-        self.add_record("foo", "bar")
-
-        try:
-            repo.submitmerge("1", source)
-        except:
-            pass
-        else:
-            assert False, "Failed to redirect after merge"
-
-        records = model.Data.memories[1].mem["records"]
-        assert len(records) == 2, records
+class TestMergeUpload:
+    def test_add_mem1(self, george, store, page_mem):
+        page_add_record(store, page_mem, "foo", "bar")
+        response = george.post(f"/memories/submitmerge/{page_mem.id}",
+                               {"memory_file": Upload("egg.xml", MEM_1.encode()), "csrf_token": george.token()})
+        assert response.location == f"/memories/view/{page_mem.id}"
+        assert store.memory_size(page_mem.id) == 2
 
 
 @pytest.mark.legacy_port  # step 08: TMX download

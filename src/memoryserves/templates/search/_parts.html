@@ -1,0 +1,169 @@
+## Parts shared by the search and replace pages (per memory and global).
+<%def name="search_form(action)">
+    <form action="${action}" method="get" id="searchform">
+        <table class="form">
+            <tr>
+                <td><input class="search" name="tofind" id="tofind" type="text" value="" autofocus /></td>
+                <td><input type="submit" value="${'Refine Search' if queryfilters else 'Search'}" /></td>
+            </tr>
+        </table>
+    % for query in queryfilters:
+        <input type="hidden" name="queryfilters" value="${query["term"]}" />
+    % endfor
+    </form>
+</%def>
+<%def name="query_filters(base)">
+    % if queryfilters:
+        <h3>Query Filters</h3>
+        % for query in queryfilters:
+        <p>${query["term"]} (<a href="${base}${query["removelink"]}">Remove</a>)</p>
+        % endfor
+    % else:
+        <p style="color:#666;">No filters.</p>
+    % endif
+</%def>
+<%def name="search_help()">
+<div id="help_details" style="display:none;">
+<p>Enter a term to search for that term anywhere in a source or translation. Use the tags below in the format <em>tag:term</em> to make fine-grained searches.</p>
+<table style="border:none;">
+% for heading, rows in SEARCH_TAGS:
+<tr><th colspan="2">${heading}</th></tr>
+    % for tag, text in rows:
+<tr><td>${tag}</td><td>${text}</td></tr>
+    % endfor
+% endfor
+</table>
+<h3>Regular Expressions</h3>
+<p>You can also use the "regex:" tag to specify a regular expression in your search.
+If you use another tag, the "regex:" tag should come after it (e.g. "source:regex:\d\d\d-\d\d\d\d").</p>
+<h3>Examples</h3>
+<p>Search for records created before 2009-10-01</p>
+<pre>created-before:2009-10-01</pre>
+<p>Search for records with a reliability of at least 5</p>
+<pre>reliability-gte:5</pre>
+<p>Search for the letter 'p' followed by two digits</p>
+<pre>regex:p\d\d</pre>
+<p>Search for records that have been validated</p>
+<pre>validated:true</pre>
+</div>
+</%def>
+<%!
+SEARCH_TAGS = (
+    ("Text Fields", (("source:", "Search in source field"), ("trans:", "Search in translation field"),
+                     ("context:", "Search in context field"))),
+    ("Created", (("created-by:", "Search in creator field"),
+                 ("created-before:", "Search for records created before date (YYYY-MM-DD format)"),
+                 ("created-after:", "Search for records created after date (YYYY-MM-DD format)"))),
+    ("Modified", (("modified-by:", "Search in modifier field"),
+                  ("modified-before:", "Search for records modified before date (YYYY-MM-DD format)"),
+                  ("modified-after:", "Search for records modified after date (YYYY-MM-DD format)"))),
+    ("Reliability", (("reliability:", "Search for records with the specified reliability"),
+                     ("reliability-gt:", "Search for records with greater than the specified reliability"),
+                     ("reliability-gte:", "Search for records with at least the specified reliability"),
+                     ("reliability-lt:", "Search for records with less than the specified reliability"),
+                     ("reliability-lte:", "Search for records with no more than the specified reliability"))),
+    ("Validated", (("validated:", 'Search for records that are validated ("true") or not validated ("false")'),)),
+    ("Reference Count", (("refcount:", "Search for records with the specified reference count"),
+                         ("refcount-gt:", "Search for records with greater than the specified reference count"),
+                         ("refcount-gte:", "Search for records with at least the specified reference count"),
+                         ("refcount-lt:", "Search for records with less than the specified reference count"),
+                         ("refcount-lte:", "Search for records with no more than the specified reference count"))),
+)
+REPLACE_TAGS = (
+    ("source:", "Replace in the source field"), ("trans:", "Replace in the translation field"),
+    ("context:", "Replace in the context field"), ("created-by:", "Replace the creator field"),
+    ("created:", "Replace the date created"), ("modified-by:", "Replace the modified-by field"),
+    ("modified:", "Replace the date modified"), ("reliability:", "Replace the reliability"),
+    ("validated:", 'Mark the record as validated ("true") or not validated ("false")'),
+)
+REPLACE_EXAMPLES = (
+    ("Replace 'aaa' in source and translation segments with 'bbb'", "aaa", "bbb"),
+    ("Replace 'xxx' in source segments with 'yyy'", "source:xxx", "yyy"),
+    ('Follow a tag by an asterisk (*) to replace the entire field. For example, to change the '
+     '"created-by" field of all matching records to "Ryan":', "created-by:*", "Ryan"),
+    ("Change the record's date created to 2009-10-01", "created:", "2009-10-01"),
+    ("Make the reliability of the record 5", "reliability:", "5"),
+    ("Validate the record", "validated:", "true"),
+    ("Delete the matching records (needs the record delete privilege)", "source:*", "action:delete"),
+)
+%>
+<%def name="replace_help()">
+<div id="help_details" style="display:none;">
+<p>Enter a term to replace it anywhere in a source or translation. Use the tags below in the format <em>tag:term</em> to replace in one field.</p>
+<table style="border:none;">
+% for tag, text in REPLACE_TAGS:
+<tr><td>${tag}</td><td>${text}</td></tr>
+% endfor
+</table>
+<h3>Regular Expressions</h3>
+<p>You can also use the "regex:" tag to specify a regular expression.
+If you use another tag, the "regex:" tag should come after it (e.g. "source:regex:\d\d\d-\d\d\d\d").</p>
+<h3>Examples</h3>
+% for text, before, after in REPLACE_EXAMPLES:
+<p>${text}</p>
+<table border="0">
+    <tr><td>From</td><td>${before}</td></tr>
+    <tr><td>To</td><td>${after}</td></tr>
+</table>
+% endfor
+</div>
+</%def>
+## The replace form: Find only reads, so it is the default (Enter) button. Replace and
+## Replace All change records; all three post the CSRF token.
+<%def name="replace_form(action)">
+    <form action="${action("replace_find")}" method="post" id="replaceform">
+        <input type="hidden" name="csrf_token" value="${csrf_token}" />
+        <table class="form">
+            <tr>
+                <td><label for="replacefrom">From:</label></td>
+                <td><input class="search" name="replacefrom" id="replacefrom" type="text" value="${replacefrom}" /></td>
+            </tr>
+            <tr>
+                <td><label for="replaceto">To:</label></td>
+                <td><input class="search" name="replaceto" id="replaceto" type="text" value="${replaceto}" /></td>
+            </tr>
+            <tr>
+                <td>&nbsp;</td>
+                <td>
+                    <button type="submit" id="replace-find" formaction="${action("replace_find")}">Find</button>
+                % if can("rec_update"):
+                    % if found:
+                    <button type="submit" id="replace-replace" formaction="${action("replace_replace")}">Replace</button>
+                    % endif
+                    <button type="submit" id="replace-all" formaction="${action("replace_all")}">Replace All</button>
+                % endif
+                </td>
+            </tr>
+        </table>
+        <input type="hidden" name="nth_item" value="${nth_item}" />
+    % for query in queryfilters:
+        <input type="hidden" name="queryfilters" value="${query["term"]}" />
+    % endfor
+    </form>
+</%def>
+<%def name="replace_result()">
+% if found:
+    % if num_matches:
+    <p>${num_matches} matches</p>
+    % endif
+    <table class="props" id="replace_preview">
+        <tr>
+            <th>&nbsp;</th>
+            <th>Now</th>
+            <th>Will Become</th>
+        </tr>
+        <tr><th>Source</th><td>${found.source | n, rich}</td><td>${result.source | n, rich}</td></tr>
+        <tr><th>Translation</th><td>${found.trans | n, rich}</td><td>${result.trans | n, rich}</td></tr>
+        <tr><th>Context</th><td>${found.context | n, rich}</td><td>${result.context | n, rich}</td></tr>
+        <tr><th>Reliability</th><td>${found.reliability}</td><td>${result.reliability}</td></tr>
+        <tr><th>Validated</th><td>${found.validated}</td><td>${result.validated}</td></tr>
+        <tr><th>Ref count</th><td>${found.ref_count}</td><td>${result.ref_count}</td></tr>
+        <tr><th>Date created</th><td>${found.date_created}</td><td>${result.date_created}</td></tr>
+        <tr><th>Created by</th><td>${found.created_by}</td><td>${result.created_by}</td></tr>
+        <tr><th>Last modified</th><td>${found.last_modified}</td><td>${result.last_modified}</td></tr>
+        <tr><th>Modified by</th><td>${found.modified_by}</td><td>${result.modified_by}</td></tr>
+    </table>
+% else:
+    <p>&nbsp;</p>
+% endif
+</%def>

@@ -1,0 +1,58 @@
+## browse.html
+<%inherit file="base.html" />
+<%namespace name="common" file="/_common.html"/>
+
+<%def name="content()">
+
+<div id="message_field">
+${msg}
+</div>
+
+<h1><a href="/${dirname}/view/${item["id"]}">${item["name"]}</a></h1>
+
+<% page_link = lambda n: "/%s/browse/%s/%s" % (dirname, item["id"], n) %>
+% if records:
+${common.paginator(page_link)}
+${common.record_rows(records, (page - 1) * page_size + 1)}
+${common.paginator(page_link)}
+% else:
+    <p style="color:#888;">No records</p>
+% endif
+
+<div id="dialog_${item["id"]}" title="Delete ${item["name"]}" style="display:none;">
+    <p><span class="ui-icon ui-icon-alert" style="float:left; margin:0 7px 20px 0;"></span>The memory/glossary and all records in it will be permanently deleted and cannot be recovered. Are you sure?</p>
+</div>
+
+<h2>Actions for ${item["name"]}</h2>
+
+<table border="0">
+    <tr>
+        <td style="border:none;" valign="top">
+            <ul>
+                <li><a href="/${dirname}/download/${item["id"]}">Download</a></li>
+                <li><a href="/${dirname}/view/${item["id"]}/">View</a></li>
+                <li><a href="/${dirname}/search/${item["id"]}">Search</a></li>
+                <li><a href="/${dirname}/replace/${item["id"]}">Replace</a></li>
+            </ul>
+        </td>
+        <td style="border:none;" valign="top">
+            <ul>
+    % if can("tm_update"):
+                <li><a href="/${dirname}/edit/${item["id"]}">Edit properties</a></li>
+    % endif
+    % if can("tm_delete"):
+                <li><form method="post" action="/${dirname}/delete/${item["id"]}" class="inline confirm-delete" data-dialog="dialog_${item["id"]}">
+                    <input type="hidden" name="csrf_token" value="${csrf_token}" />
+                    <button type="submit" class="linkbutton" id="delete_${item["id"]}">Delete</button></form></li>
+    % endif
+            </ul>
+        </td>
+    </tr>
+</table>
+
+<h2>General Actions</h2>
+<ul>
+    <li><a href="/${dirname}/">List ${title_string}</a></li>
+    <li><a href="/${dirname}/add">Upload a ${type_name}</a></li>
+</ul>
+</%def>

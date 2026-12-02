@@ -1,212 +1,97 @@
-#coding: UTF8
+"""2.x ``main`` tests (home, help, preferences, exit and the CherryPy wiring), ported to the web
+UI and ``memoryserves.app`` (step 05).
+
+Changed on purpose (step 05 design): ``backdoor`` is gone (``test_backdoor`` now checks the 404);
+``exit`` is POST + CSRF and calls ``AppState.request_quit`` instead of setting
+``model.SHOULD_QUIT``; the data folder is no longer a web preference. 2.x's
+``response.timeout = 1200`` is not ported: CherryPy 18 has no response timeout monitor.
 """
-Unit tests for the `main` module
 
-"""
-
-import unittest
-
-from .. import fake_cherrypy
-from memoryserves_2x import main
-from memoryserves_2x import model
-from memoryserves_2x import search
-from memoryserves_2x import cherrybase
-from memoryserves_2x import presentation
-from memoryserves_2x import settings
-from memoryserves_2x import loc
 import pytest
 
-pytestmark = pytest.mark.legacy_port
+from memoryserves import app, auth
+from memoryserves.web.main import Root
+
+PW = "secret"
 
 
-class FakeThreading:
-    class Timer:
-        seconds = None
-        action = None
-        def __init__(self, seconds, action):
-            FakeThreading.Timer.seconds = seconds
-            FakeThreading.Timer.action = action
-        def start(self):
-            pass
+@pytest.fixture
+def george(store):
+    return store.create_user("George", "admin", auth.hash_password(PW))
 
 
-class TestAdminPrefs(unittest.TestCase):
-    def setUp(self):
-        cherrybase.cherrypy = main.cherrypy = fake_cherrypy.FakeCherryPy()
-        self.app = main.MemoryServesApp()
-        self.renderer = fake_cherrypy.FakeRenderer()
-        main.render = self.renderer.render
+class TestAdminPrefs:
+    def test_edit(self, app_client, store, george):
+        app_client.login("George", PW)
+        response = app_client.submit("/editprefs", {"case": "", "width": "on", "hira": "", "systray": "on"})
+        assert response.location == "/"
+        assert store.get_setting("normalize_case") is False
+        assert store.get_setting("normalize_width") is True
+        assert store.get_setting("normalize_hira") is False
+        assert "Changed preferences" in app_client.get("/").text
 
-        self.old_serialize_prefs = settings.serialize_prefs
-        self.old_get_prefs = settings.get_prefs
-        self.prefs = {}
-        settings.serialize_prefs = self.serialize_prefs
-        settings.get_prefs = self.get_prefs
+    def test_preferences(self, app_client, george):
+        app_client.login("George", PW)
+        body = app_client.get("/preferences/").text
+        assert "<title>Memory Serves :: Preferences</title>" in body
+        assert "<h1>Edit Preferences</h1>" in body
 
-    def tearDown(self):
-        settings.serialize_prefs = self.old_serialize_prefs
-        settings.get_prefs = self.old_get_prefs
-        main.cherrypy.session = {}
-        cherrybase.cherrypy.session = {}
-        main.render = presentation.render
 
-    def serialize_prefs(self, prefs):
-        self.prefs = prefs
-    def get_prefs(self):
-        return self.prefs
+class TestConfigureApplication:
+    def test_mounted(self, app_state):
+        tree = app.build_tree(app_state)
+        root = tree.apps[""]
+        assert isinstance(root.root, Root)
+        assert root.config["/favicon.ico"]["tools.staticfile.on"] is True
+        assert root.config["/"]["tools.sessions.on"] is True
+        assert root.config["/"]["tools.ms_csrf.on"] is True
 
-    def test_edit(self):
-        prefs = dict(case=0,
-                     width=1,
-                     hira=0,
-                     data_folder=r"C:\\")
+    def test_server(self, tmp_path, monkeypatch):
+        """``start`` configures the server (2.x: socket timeout 120 s, the thread pool)."""
+        updates = {}
+        monkeypatch.setattr(app.cherrypy.config, "update", updates.update)
+        monkeypatch.setattr(app.cherrypy.engine, "start", lambda: None)
+        monkeypatch.setattr(type(app.cherrypy.server), "bound_addr", property(lambda self: ("127.0.0.1", 4321)))
+        server = app.start(tmp_path / "data", host="127.0.0.1", port=0)
         try:
-            self.app.editprefs(**prefs)
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        assert not self.prefs["normalize_case"], self.prefs
-        assert self.prefs["normalize_width"], self.prefs
-        assert not self.prefs["normalize_hira"], self.prefs
-
-        expected = " ".join("""<div class="success">
-                                 Changed preferences
-                                 </div>""".split())
-        actual = " ".join(main.cherrypy.session["msgs"][0].split())
-        assert expected == actual, (expected, actual)
-
-    def test_preferences(self):
-
-        self.app.preferences()
-        assert self.renderer.page == "preferences.html", self.renderer.page
-        context = self.renderer.context
-        assert context["title"] == "Memory Serves :: Preferences", context
+            assert updates["server.socket_timeout"] == 120
+            assert updates["server.socket_host"] == "127.0.0.1"
+            assert updates["engine.autoreload.on"] is False
+            assert updates["server.thread_pool"] == 5
+            assert server.port == 4321
+        finally:
+            server.close()
 
 
-class TestConfigureApplication(unittest.TestCase):
-    def setUp(self):
+class TestMemoryServesApp:
+    def test_index_user(self, app_client, george):
+        body = app_client.get("/").text
+        assert "<title>Memory Serves :: Home</title>" in body
+        assert "Memory Serves is now running at" in body
+        assert "http://127.0.0.1:8765/" in body
+        assert "Normalize case:" in body
 
-        self.server = fake_cherrypy.FakeCherryPy()
-        main.configure_application(self.server, fake_cherrypy.FakeSqlAlchemySession)
+    def test_index_nouser(self, app_client):
+        response = app_client.get("/")
+        assert response.location == "/users/welcome"
 
-    def tearDown(self):
-        pass
-
-    def test_mounted(self):
-        mounted = self.server.tree.mounted
-        assert mounted["path"] == "/", mounted
-        assert isinstance(mounted["app"], main.MemoryServesApp), mounted
-        assert mounted["config"]['/favicon.ico']['tools.staticfile.on'] == True, mounted
-
-    def test_server(self):
-        assert self.server.response.timeout == 1200, self.server.response.timeout
-        assert self.server.server.socket_timeout == 120, self.server.server.socket_timeout
+    def test_help(self, app_client):
+        assert "<title>Memory Serves :: Help</title>" in app_client.get("/help").text
 
 
-class TestMemoryServesApp(unittest.TestCase):
+class TestAdminExit:
+    def test_backdoor(self, app_client, app_state, george):
+        assert app_client.get("/backdoor").status == 404
+        assert app_state.quit_requests == []
 
-    def setUp(self):
-        cherrybase.cherrypy = main.cherrypy = fake_cherrypy.FakeCherryPy()
-        self.app = main.MemoryServesApp()
-        self.renderer = fake_cherrypy.FakeRenderer()
-        main.render = self.renderer.render
-        model.Data.users = {}
+    def test_exit_not_admin(self, app_client, app_state, george):
+        response = app_client.submit("/exit")
+        assert response.location == "/"
+        assert "You must be an admin to exit the program." in app_client.get("/").text
+        assert app_state.quit_requests == []
 
-    def tearDown(self):
-        main.cherrypy.session = {}
-        cherrybase.cherrypy.session = {}
-        main.render = presentation.render
-
-    def test_index_user(self):
-
-        user = model.User("ryan", "admin", "secret")
-        user.id = 1
-        model.Data.users[1] = model.user2d(user)
-        self.app.index()
-
-        assert self.renderer.page == "index.html", self.renderer.page
-        context = self.renderer.context
-        expected = "%s:%s" % (settings.get_host(), settings.get_port())
-
-        assert context["connection"] == expected, context
-        prefs = settings.get_prefs()
-        for key in prefs:
-            assert context[key] == prefs[key], (context, prefs)
-
-    def test_index_nouser(self):
-        try:
-            self.app.index()
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/welcome", details.dest
-        else:
-            assert False, "Should have thrown"
-
-    def test_help(self):
-
-        self.app.help()
-        assert self.renderer.page == "help.html", self.renderer.page
-        context = self.renderer.context
-        assert context["title"] == "Memory Serves :: Help", context
-
-
-class TestAdminExit(unittest.TestCase):
-    def setUp(self):
-        cherrybase.cherrypy = main.cherrypy = fake_cherrypy.FakeCherryPy()
-        self.app = main.MemoryServesApp()
-        self.renderer = fake_cherrypy.FakeRenderer()
-        main.render = self.renderer.render
-
-        self.old_threading = main.threading
-        main.threading = FakeThreading()
-
-    def tearDown(self):
-        main.threading = self.old_threading
-        main.cherrypy.session = {}
-        cherrybase.cherrypy.session = {}
-        main.render = presentation.render
-        model.Data.memories = {}
-        model.Data.users = {}
-        model.Data.log = []
-
-    def adduser(self, name, password, confirm, role="user"):
-        user = model.User(name, password, confirm, role)
-        userid = model.get_next_userid()
-        user.id = userid
-        model.Data.users[userid] = model.user2d(user)
-        return model.Data.users[userid]
-
-    def test_backdoor(self):
-        model.SHOULD_QUIT = False
-        self.app.backdoor()
-        assert self.renderer.page == "exit.html", self.renderer.page
-        context = self.renderer.context
-        assert context["title"] == "Memory Serves :: Quit", context
-        assert model.SHOULD_QUIT
-
-    def test_exit_not_admin(self):
-        try:
-            self.app.exit()
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        expected = " ".join("""<div class="error">
-                                 You must be an admin to exit the program.
-                                 </div>""".split())
-        actual = " ".join(main.cherrypy.session["msgs"][0].split())
-        assert expected == actual, (expected, actual)
-
-    def test_exit(self):
-        model.SHOULD_QUIT = False
-        adminuser = self.adduser("George", "admin", "secret")
-        cherrybase.cherrypy.session["user"] = adminuser
-
-        self.app.exit()
-        assert self.renderer.page == "exit.html", self.renderer.page
-        context = self.renderer.context
-        assert context["title"] == "Memory Serves :: Quit", context
-        assert model.SHOULD_QUIT
-
+    def test_exit(self, app_client, app_state, george):
+        app_client.login("George", PW)
+        body = app_client.submit("/exit").text
+        assert "<title>Memory Serves :: System Exit</title>" in body
+        assert app_state.quit_requests == [True]

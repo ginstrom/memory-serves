@@ -1,0 +1,63 @@
+## records/view.html
+<%inherit file="/base.html" />
+
+<%def name="content()">
+
+${msg}
+
+<h1>Viewing record</h1>
+
+<table class="props">
+    <tr>
+        <th>Source</th>
+        <td id="record_source">${record.source | n, rich}</td>
+    </tr>
+    <tr>
+        <th>Translation</th>
+        <td id="record_trans">${record.trans | n, rich}</td>
+    </tr>
+    <tr>
+        <th>Context</th>
+        <td id="record_context">${record.context | n, rich}</td>
+    </tr>
+    <tr>
+        <th>Reliability</th>
+        <td>${record.reliability}</td>
+    </tr>
+    <tr>
+        <th>Validated</th>
+        <td>${record.validated}</td>
+    </tr>
+    <tr>
+        <th>Ref count</th>
+        <td>${record.ref_count}</td>
+    </tr>
+    <tr>
+        <th>Date created</th>
+        <td>${record.date_created}</td>
+    </tr>
+    <tr>
+        <th>Created by</th>
+        <td>${record.created_by}</td>
+    </tr>
+    <tr>
+        <th>Last modified</th>
+        <td>${record.last_modified}</td>
+    </tr>
+    <tr>
+        <th>Modified by</th>
+        <td>${record.modified_by}</td>
+    </tr>
+</table>
+
+<ul>
+    <li><a href="/${dirname}/view/${mem_id}">View ${memtype}</a></li>
+% if can("rec_update"):
+    <li><a href="/records/edit/${mem_id}/${record.id}">Edit Record</a></li>
+% endif
+% if can("rec_delete"):
+    <li>${post_button("/records/delete/%s/%s/" % (mem_id, record.id), "Delete Record", form_id="delete_record", next="/%s/browse/%s/%s" % (dirname, mem_id, page))}</li>
+% endif
+</ul>
+
+</%def>

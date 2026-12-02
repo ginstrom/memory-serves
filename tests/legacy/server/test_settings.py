@@ -1,18 +1,19 @@
 #coding: UTF8
 """
 2.x settings tests. Step 03 ports the normalizer, the preference defaults and storing
-preferences (now ``Store`` settings instead of a pickled prefs file). The CherryPy configuration,
-host and command line are step 05's, and those tests stay marked ``legacy_port``.
+preferences (now ``Store`` settings instead of a pickled prefs file). Step 05 ports the CherryPy
+configuration (``app.web_config``), the host (``app.lan_host``) and the command line
+(``memoryserves-cli serve``). Deleted in step 05: ``TestGetGlobalConfig`` (2.x logged to the
+screen unless frozen; 3.x always logs to the C9 log file, ``log.screen`` off) and ``test_echo``
+(``--echo-settings`` printed the pickled preferences; they are on the home page now).
 """
 
+import ipaddress
 import unittest
-import socket
 
-from unittest import mock
-
-from memoryserves_2x import loc
-from memoryserves_2x import settings as settings_2x
+from memoryserves import app, cli
 from memoryserves import settings
+from memoryserves.web import STATIC_DIR
 import pytest
 
 
@@ -70,44 +71,16 @@ class TestNormalizer(unittest.TestCase):
         assert val == "カキグカキグ", val.encode("utf-8")
 
 
-@pytest.mark.legacy_port  # step 05: CherryPy configuration
-class TestGetLocalConfig(unittest.TestCase):
-    def test_favicon(self):
-        config = settings_2x.get_local_config()
-        favicon = config['/favicon.ico']
-        assert favicon['tools.staticfile.on']
-        filename = favicon['tools.staticfile.filename'].lower()
-        expected = r"d:\dev\python\MemoryServes\MemoryServes\media\favicon.ico".lower()
-        print(expected)
-        assert filename == expected, filename
+class TestGetLocalConfig:
+    def test_favicon(self, app_state):
+        favicon = app.web_config(app_state)["/favicon.ico"]
+        assert favicon["tools.staticfile.on"]
+        assert favicon["tools.staticfile.filename"] == str(STATIC_DIR / "favicon.ico")
 
-    def test_media(self):
-        config = settings_2x.get_local_config()
-        media = config['/media']
-        assert media['tools.staticdir.on']
-        dirname = media['tools.staticdir.dir'].lower()
-        expected = r"d:\dev\python\MemoryServes\MemoryServes\media".lower()
-        print(expected)
-        assert dirname == expected, dirname
-
-
-@pytest.mark.legacy_port  # step 05: CherryPy configuration
-class TestGetGlobalConfig(unittest.TestCase):
-    def setUp(self):
-        self.old_waf = loc.we_are_frozen
-
-    def tearDown(self):
-        loc.we_are_frozen = self.old_waf
-
-    def test_not_frozen(self):
-        config = settings_2x.get_global_config()
-        assert config["global"]["log.screen"], config
-
-    def test_frozen(self):
-        loc.we_are_frozen = lambda: True
-        config = settings_2x.get_global_config()
-        assert not config["global"]["log.screen"], config
-        assert config["global"]['log.access_file'].endswith("access.log"), config
+    def test_media(self, app_state):
+        media = app.web_config(app_state)["/media"]
+        assert media["tools.staticdir.on"]
+        assert media["tools.staticdir.dir"] == str(STATIC_DIR)
 
 
 class TestGetPrefs:
@@ -148,37 +121,27 @@ class TestSerializationPrefs:
 
 
 class TestGetWeb(unittest.TestCase):
-    @pytest.mark.legacy_port  # step 05: host configuration
     def test_get_host(self):
-        host = settings_2x.get_host()
-        expected = socket.gethostbyname(socket.gethostname())
-        assert host == expected, (host, expected)
+        """2.x showed ``gethostbyname(gethostname())``; 3.x asks the routing table (no packets)."""
+        ipaddress.ip_address(app.lan_host())
 
     def test_get_port(self):
         assert settings.PORT == 8765, settings.PORT
 
 
-@pytest.mark.legacy_port  # step 05: command line
-class TestGetCommandLineConfig(unittest.TestCase):
-    """
-    Tests for `get_command_line_config` function.
-    """
+class TestGetCommandLineConfig:
+    """2.x ``get_command_line_config``: now ``memoryserves-cli serve`` options."""
+
     def test_port(self):
-        settings_2x.Settings.PORT = 1
-        options = settings_2x.get_command_line_config(settings_2x.get_get_config(), "--port 9500".split())
-        settings_2x.reflect_command_line_options(options)
-        assert settings_2x.Settings.PORT == 9500, settings_2x.Settings
+        args = cli.build_parser().parse_args("serve --port 9500".split())
+        assert args.port == 9500
+
+    def test_default_port(self):
+        assert cli.build_parser().parse_args(["serve"]).port == 8765
 
     def test_threads(self):
-        settings_2x.Settings.NUM_THREADS = 1
-        options = settings_2x.get_command_line_config(settings_2x.get_get_config(), "--threads 10".split())
-        settings_2x.reflect_command_line_options(options)
-        assert settings_2x.Settings.NUM_THREADS == 10, settings_2x.Settings
+        args = cli.build_parser().parse_args("serve --threads 10".split())
+        assert args.threads == 10
 
-    def test_echo(self):
-        with mock.patch("memoryserves_2x.settings.pprint") as mpprint:
-            options = settings_2x.get_command_line_config(settings_2x.get_get_config(), ["--echo-settings"])
-            settings_2x.reflect_command_line_options(options)
-            mpprint.pprint.assert_called_once_with(settings_2x.Settings.PREFERENCES)
-
-
+    def test_default_threads(self):
+        assert cli.build_parser().parse_args(["serve"]).threads == settings.NUM_THREADS

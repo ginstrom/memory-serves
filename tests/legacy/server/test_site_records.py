@@ -1,332 +1,145 @@
-#coding: UTF8
+"""2.x ``site_records`` tests, ported to the web UI on the store (step 05).
 
-import unittest
-import json as simplejson
+The 2.x tests called ``Records`` methods with ``fake_cherrypy`` and read the rendered template
+name and session messages. The port goes through ``app_client`` and checks the page, the
+redirect and the store. ``TestRecordsFakeSession`` and the ``Db`` variants are merged: there is
+one store now. Messages are escaped text, not HTML strings, so the tests look for the text.
+2.x's in-place edit answered ``source``/``trans`` as raw text; 3.x answers ``source_html`` etc.
+through the ``rich`` filter (step 05 design), and the tests check that.
+"""
 
-from unittest import mock
-from sqlalchemy.orm import clear_mappers
+import json
 
-from .. import fake_cherrypy
-from memoryserves_2x import site_records
-from memoryserves_2x import model
-from memoryserves_2x import dataloader
-from memoryserves_2x import cherrybase
 import pytest
 
-pytestmark = pytest.mark.legacy_port
-
-class EngineHolder:
-    engine = None
-
-def setUpModule():
-    site_records.cherrypy = fake_cherrypy.FakeCherryPy()
-    EngineHolder.engine = dataloader.get_engine(":memory:")
-
-def tearDownModule():
-    clear_mappers()
+from memoryserves import auth
+from memoryserves.model import Memory, utc_now
+from memoryserves.web import site_records
 
 
-class SiteRecordsTester(unittest.TestCase):
-
-    def addrecords(self, source, trans):
-        records = model.Data.memories[1].mem["records"]
-
-        for source, trans in zip(source.split(), trans.split()):
-            record = model.MemoryRecord(source, trans)
-            record.id = model.get_next_recid()
-            record.memory_id = 1
-            records[model.MAKE_KEY(dict(source=source, trans=trans))] = record
-
-        return list(records.values())
+@pytest.fixture
+def mem(store):
+    return store.create_memory({"name": "TestRecords", "memtype": "m", "creator": "x"})
 
 
-class TestSetMemtype(SiteRecordsTester):
+@pytest.fixture
+def admin_client(app_client, store):
+    """Deleting records needs ``rec_delete``, which anonymous users don't have."""
+    store.create_user("admin", "admin", auth.hash_password("pw"))
+    app_client.login("admin", "pw")
+    return app_client
+
+
+def addrecords(store, mem, source, trans):
+    return [store.upsert_record(mem.id, {"source": s, "trans": t})[0] for s, t in zip(source.split(), trans.split())]
+
+
+def records(store, mem):
+    return store.find_records(mem.id, lambda r: True, None)
+
+
+class TestSetMemtype:
     def test_memory(self):
-        mem = model.TranslationMemory(model.mem2d(model.Memory("foo", "m")))
         context = {}
-        site_records.set_memtype(mem, context)
+        site_records.set_memtype(Memory(1, "foo", "m", "", utc_now(), "", "", "", "", "", utc_now()), context)
         assert context["dirname"] == "memories", context
         assert context["memtype"] == "Memory", context
 
     def test_glossary(self):
-        mem = model.TranslationMemory(model.mem2d(model.Memory("foo", "g")))
         context = {}
-        site_records.set_memtype(mem, context)
+        site_records.set_memtype(Memory(1, "foo", "g", "", utc_now(), "", "", "", "", "", utc_now()), context)
         assert context["dirname"] == "glossaries", context
         assert context["memtype"] == "Glossary", context
 
-class TestRecordsFakeSession(SiteRecordsTester):
-    def setUp(self):
-        SiteRecordsTester.setUp(self)
-        self.records = site_records.Records()
-        cherrybase.cherrypy = site_records.cherrypy = fake_cherrypy.FakeCherryPy()
-        model.Data.memories = {}
-        mem = model.Memory("TestRecords", "m")
-        mem.id = 1
-        model.Data.memories[1] = model.TranslationMemory(model.mem2d(mem))
-        model.Data.next_id = 1
 
-        record = model.MemoryRecord("foo", "bar")
-
-        record.id = model.get_next_recid()
-        record.memory_id = 1
-        model.Data.memories[1].add_record(record)
-
-        self.renderer = fake_cherrypy.FakeRenderer()
-        site_records.render = self.renderer.render
-
-    def tearDown(self):
-        SiteRecordsTester.tearDown(self)
-        site_records.cherrypy.session = {}
-        cherrybase.cherrypy.session = {}
-        model.Data.memories = {}
-
-    def test_view(self):
-        self.records.view("1", "1")
-
-        assert self.renderer.page == "records/view.html", self.renderer.page
-        assert self.renderer.context["record"].id == 1, self.renderer.context
-
-    def test_edit(self):
-        self.records.edit("1", "1")
-
-        assert self.renderer.page == "records/edit.html", self.renderer.page
-        assert self.renderer.context["record"].id == 1, self.renderer.context
-
-    def test_add(self):
-        self.records.add("1")
-
-        assert self.renderer.page == "records/add.html", self.renderer.page
-        assert self.renderer.context["mem_name"] == "TestRecords", self.renderer.context
-
-class TestRecordsDbOneTransPerSource(SiteRecordsTester):
-    def setUp(self):
-        model.MAKE_KEY = model.make_key_source
-
-        SiteRecordsTester.setUp(self)
-        self.records = site_records.Records()
-        self.renderer = fake_cherrypy.FakeRenderer()
-        site_records.render = self.renderer.render
-
-        mem = model.Memory("TestRecords", "m")
-        mem.id = 1
-        model.Data.memories = {1 : model.TranslationMemory(model.mem2d(mem)) }
-
-
-    def tearDown(self):
-        model.MAKE_KEY = model.make_key_both
-
-        SiteRecordsTester.tearDown(self)
-        model.Data.memories = {}
-
-    def test_submitadd_dupe(self):
-
-        [rec] = self.addrecords("spam", "egg")
-
-        try:
-            memid = rec.memory_id
-            self.records.submitadd(str(memid), source="spam", trans="bar")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest.startswith("/records/view/1/"), details.dest
-        else:
-            assert False, "Should have thrown"
-
-        expected = """<div class="success">
-                                 Added record
-                                 </div>""".split()
-        actual = cherrybase.cherrypy.session["msgs"][-1].split()
-        for e, a in zip(expected, actual):
-            assert e == a, (e, a)
-
-        records = model.Data.memories[1].mem["records"]
-        assert len(records) == 1, records
-
-
-    def test_delete_success_record_gone(self):
-
-        [rec] = self.addrecords("spam", "egg")
-
-        records = model.Data.memories[1].mem["records"]
-
-        assert len(records) == 1, records
-
-        try:
-            memid = rec.memory_id
-            recid = rec.id
-            self.records.delete(str(memid), str(recid), next="spam")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect:
-            pass
-
-        assert len(records) == 0, records
-
-class TestRecordsDb(SiteRecordsTester):
-    def setUp(self):
-        SiteRecordsTester.setUp(self)
-        self.records = site_records.Records()
-        self.renderer = fake_cherrypy.FakeRenderer()
-        site_records.render = self.renderer.render
-
-        mem = model.Memory("TestRecords", "m")
-        mem.id = 1
-        model.Data.memories = {1 : model.TranslationMemory(model.mem2d(mem)) }
-
-    def tearDown(self):
-        SiteRecordsTester.tearDown(self)
-        model.Data.memories = {}
-
-    # ===============
-    def test_submitadd_success(self):
-
-        [rec] = self.addrecords("spam", "egg")
-
-        try:
-            memid = rec.memory_id
-            self.records.submitadd(str(memid), source="foo", trans="bar")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest.startswith("/records/view/1/"), details.dest
-        else:
-            assert False, "Should have thrown"
-
-        expected = """<div class="success">
-                                 Added record
-                                 </div>""".split()
-        actual = cherrybase.cherrypy.session["msgs"][-1].split()
-        for e, a in zip(expected, actual):
-            assert e == a, (e, a)
-
-    def test_editinplace_record(self):
-
-        [rec] = self.addrecords("spam", "egg")
-
-        memid = rec.memory_id
-        recid = rec.id
-        data = simplejson.loads(self.records.editinplace(str(memid),
-                                        str(recid),
-                                        source="foo",
-                                        trans="bar"))
-
-        assert data["source"] == "foo", data
-        assert data["trans"] == "bar", data
-        assert data["last_modified"] == str(rec.last_modified), data
-
-    def test_editinplace_message(self):
-
-        [rec] = self.addrecords("spam", "egg")
-
-        memid = rec.memory_id
-        recid = rec.id
-        data = simplejson.loads(self.records.editinplace(str(memid),
-                                        str(recid),
-                                        source="foo",
-                                        trans="bar"))
-
-        expected = """<div class="success">
-                                 Edited record with id %d
-                                 </div>""" % recid
-        actual = data["message"].splitlines()
-        for e, a in zip(expected.splitlines(), actual):
-            assert e.strip() == a.strip(), (e.strip(), a.strip())
-
-
-    def test_submitedit_success(self):
-
-        [rec] = self.addrecords("spam", "egg")
-
-        try:
-            memid = rec.memory_id
-            recid = rec.id
-            self.records.submitedit(str(memid), str(recid), source="foo", trans="bar")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/records/view/1/%s" % rec.id, details.dest
-        else:
-            assert False, "Should have thrown"
-
-        expected = """<div class="success">
-                                 Edited record
-                                 </div>""".split()
-        actual = cherrybase.cherrypy.session["msgs"][-1].split()
-        for e, a in zip(expected, actual):
-            assert e == a, (e, a)
-
-    def test_submitedit_todup(self):
-
-        [rec, dup] = self.addrecords("spam foo", "egg bar")
-
-        try:
-            memid = rec.memory_id
-            recid = rec.id
-            self.records.submitedit(str(memid), str(recid), source="foo", trans="bar")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/records/view/1/%s" % rec.id, details.dest
-        else:
-            assert False, "Should have thrown"
-
-        expected = " ".join("""<div class="success">
-                                 Edited record
-                                 </div>""".split())
-        actual = " ".join(cherrybase.cherrypy.session["msgs"][-1].split())
-        print("expected:", expected)
-        print("actual:  ", actual)
-        assert expected == actual
-
-    def test_delete_success(self):
-
-        [rec] = self.addrecords("spam", "egg")
-
-        try:
-            memid = rec.memory_id
-            recid = rec.id
-            self.records.delete(str(memid), str(recid), next="spam")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "spam", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        actual = cherrybase.cherrypy.session["msgs"][-1]
-        assert "Deleted record" in actual, actual
-
-
-    def test_delete_success_record_gone(self):
-
-        [rec] = self.addrecords("spam", "egg")
-
-        records = model.Data.memories[1].mem["records"]
-
-        assert len(records) == 1, records
-
-        try:
-            memid = rec.memory_id
-            recid = rec.id
-            self.records.delete(str(memid), str(recid), next="spam")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect:
-            pass
-
-        assert len(records) == 0, records
-
-    def test_delete_memory_doesnt_exist(self):
-
-        [rec] = self.addrecords("spam", "egg")
-
-        try:
-            self.records.delete(str(rec.memory_id+1), str(rec.id), next="spam")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "spam", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        actual = cherrybase.cherrypy.session["msgs"][-1]
-        assert "Memory/Glossary not found" in actual, actual
-
-    def test_delete_record_doesnt_exist(self):
-
-        [rec] = self.addrecords("spam", "egg")
-
-        try:
-            self.records.delete(str(rec.memory_id), str(rec.id+1), next="spam")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "spam", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        actual = cherrybase.cherrypy.session["msgs"][-1]
-        assert "Record not found" in actual, actual
+class TestRecords:
+    def test_view(self, app_client, store, mem):
+        [rec] = addrecords(store, mem, "spam", "egg")
+        body = app_client.get(f"/records/view/{mem.id}/{rec.id}").text
+        assert "<h1>Viewing record</h1>" in body
+        assert f"/records/edit/{mem.id}/{rec.id}" in body
+
+    def test_edit(self, app_client, store, mem):
+        [rec] = addrecords(store, mem, "spam", "egg")
+        body = app_client.get(f"/records/edit/{mem.id}/{rec.id}").text
+        assert f'action="/records/submitedit/{mem.id}/{rec.id}"' in body
+        assert ">spam</textarea>" in body
+
+    def test_add(self, app_client, store, mem):
+        body = app_client.get(f"/records/add/{mem.id}").text
+        assert "Add Record to TestRecords" in body
+
+    def test_submitadd_success(self, app_client, store, mem):
+        response = app_client.submit(f"/records/submitadd/{mem.id}", {"source": "foo", "trans": "bar"})
+        assert response.location.startswith(f"/records/view/{mem.id}/")
+        assert "Added record" in app_client.get(response.location).text
+        assert [(r.source, r.trans) for r in records(store, mem)] == [("foo", "bar")]
+
+    def test_editinplace_record(self, app_client, store, mem):
+        [rec] = addrecords(store, mem, "spam", "egg")
+        data = json.loads(app_client.submit(f"/records/editinplace/{mem.id}/{rec.id}",
+                                            {"source": "foo", "trans": "bar"}).text)
+        assert data["source_html"] == "foo", data
+        assert data["trans_html"] == "bar", data
+        assert store.get_record(mem.id, rec.id).source == "foo"
+
+    def test_editinplace_message(self, app_client, store, mem):
+        [rec] = addrecords(store, mem, "spam", "egg")
+        data = json.loads(app_client.submit(f"/records/editinplace/{mem.id}/{rec.id}",
+                                            {"source": "foo", "trans": "bar"}).text)
+        assert data["message"] == f"Edited record with id {rec.id}"
+
+    def test_editinplace_todup_replaces_the_other_record(self, app_client, store, mem):
+        rec, dup = addrecords(store, mem, "spam foo", "egg bar")
+        app_client.submit(f"/records/editinplace/{mem.id}/{rec.id}", {"source": "foo", "trans": "bar"})
+        assert [(r.id, r.source, r.trans) for r in records(store, mem)] == [(rec.id, "foo", "bar")]
+
+    def test_submitedit_success(self, app_client, store, mem):
+        [rec] = addrecords(store, mem, "spam", "egg")
+        response = app_client.submit(f"/records/submitedit/{mem.id}/{rec.id}", {"source": "foo", "trans": "bar"})
+        assert response.location == f"/records/view/{mem.id}/{rec.id}"
+        assert "Edited record" in app_client.get(response.location).text
+
+    def test_submitedit_todup(self, app_client, store, mem):
+        """2.x: the edited record takes the key, and the record that had it is gone."""
+        rec, dup = addrecords(store, mem, "spam foo", "egg bar")
+        response = app_client.submit(f"/records/submitedit/{mem.id}/{rec.id}", {"source": "foo", "trans": "bar"})
+        assert response.location == f"/records/view/{mem.id}/{rec.id}"
+        assert "Edited record" in app_client.get(response.location).text
+        assert [(r.id, r.source, r.trans) for r in records(store, mem)] == [(rec.id, "foo", "bar")]
+
+    def test_submitadd_dupe(self, app_client, store, mem):
+        store.set_setting("one_trans_per_source", True)
+        addrecords(store, mem, "spam", "egg")
+        response = app_client.submit(f"/records/submitadd/{mem.id}", {"source": "spam", "trans": "bar"})
+        assert response.location.startswith(f"/records/view/{mem.id}/")
+        assert [(r.source, r.trans) for r in records(store, mem)] == [("spam", "bar")]
+
+    def test_delete_success(self, admin_client, store, mem):
+        app_client = admin_client
+        [rec] = addrecords(store, mem, "spam", "egg")
+        response = app_client.submit(f"/records/delete/{mem.id}/{rec.id}", {"next": "/spam"})
+        assert response.location == "/spam"
+        assert "Deleted record" in app_client.get("/help").text
+
+    def test_delete_success_record_gone(self, admin_client, store, mem):
+        app_client = admin_client
+        [rec] = addrecords(store, mem, "spam", "egg")
+        app_client.submit(f"/records/delete/{mem.id}/{rec.id}", {"next": "/spam"})
+        assert records(store, mem) == []
+
+    def test_delete_memory_doesnt_exist(self, admin_client, store, mem):
+        app_client = admin_client
+        [rec] = addrecords(store, mem, "spam", "egg")
+        response = app_client.submit(f"/records/delete/{mem.id + 1}/{rec.id}", {"next": "/spam"})
+        assert response.location == "/spam"
+        assert "Memory/Glossary not found" in app_client.get("/help").text
+        assert len(records(store, mem)) == 1
+
+    def test_delete_record_doesnt_exist(self, admin_client, store, mem):
+        app_client = admin_client
+        [rec] = addrecords(store, mem, "spam", "egg")
+        response = app_client.submit(f"/records/delete/{mem.id}/{rec.id + 1}", {"next": "/spam"})
+        assert response.location == "/spam"
+        assert "Record not found" in app_client.get("/help").text
+        assert len(records(store, mem)) == 1

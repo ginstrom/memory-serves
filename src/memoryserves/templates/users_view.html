@@ -1,0 +1,23 @@
+## users_view.html
+<%inherit file="base.html" />
+
+<%def name="content()">
+
+${msg}
+
+<h1>User "${viewuser["name"]}"</h1>
+
+<p>Role: ${viewuser["role"]}</p>
+
+<h2>Actions</h2>
+<ul>
+% if is_admin:
+    <li><a href="/users/">List Users</a></li>
+% endif
+    <li><a href="/users/edit/${viewuser["id"]}">Edit Account Info</a></li>
+% if is_admin:
+    <li>${post_button("/users/delete/%s" % viewuser["id"], "Delete Account", form_id="delete_user")}</li>
+% endif
+</ul>
+
+</%def>

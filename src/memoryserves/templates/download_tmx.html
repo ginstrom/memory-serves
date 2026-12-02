@@ -1,0 +1,40 @@
+## download_tmx.html
+<%inherit file="base.html" />
+
+<%def name="content()">
+
+<h1>Download ${item["name"]} as TMX File</h1>
+
+${msg}
+
+<p>Select the source and translation languages for the TMX file.</p>
+
+    <form action="/${dirname}/submittmx/${item["id"]}" method="get">
+    <fieldset>
+
+    <table class="form">
+    % for field, label, current in (("source", "Source Language", sourcelang), ("trans", "Translation Language", translang)):
+        <tr>
+            <td><label for="${field}">${label}</label></td>
+            <td>
+                <select name="${field}" id="${field}">
+                % for name, value in languages:
+                    <option value="${value}" ${'selected' if current and (name == current or value == current) else ''}>${name}</option>
+                % endfor
+                </select>
+            </td>
+        </tr>
+    % endfor
+    </table>
+
+    </fieldset>
+        <div>
+            <input type="submit" value="Download" />
+        </div>
+    </form>
+
+<p style="margin-top: 20px;">
+    <a href="/${dirname}/view/${item["id"]}">View ${item["name"]}</a>
+</p>
+
+</%def>

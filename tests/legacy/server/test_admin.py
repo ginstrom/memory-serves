@@ -1,568 +1,264 @@
-'''
-Tests the admin module
-'''
+"""2.x ``admin`` tests (users, login, permissions, log), ported to the web UI on the store and
+``auth`` (step 05).
 
-import unittest
+The 2.x tests called ``admin.Users``/``Log``/``Admin`` with ``fake_cherrypy`` and checked the
+template name, redirect target and session messages. The port goes through ``app_client``.
+Changed on purpose (step 05 design): passwords are ``auth`` hashes, not ``make_hash``; delete,
+log out and clear log are POST forms; a failed login no longer says whether the user exists.
+Deleted: ``TestUserById`` (``admin.user_by_id`` searched the 2.x user dict; the store has
+``get_user``) and ``test_clear_raises`` (2.x swallowed an exception from ``Data.log``).
+"""
 
-from ..compat import raises
-from unittest import mock
-
-from .. import fake_cherrypy
-from memoryserves_2x import admin
-from memoryserves_2x import settings
-from memoryserves_2x import model
-from memoryserves_2x import cherrybase
-from memoryserves_2x import loc
-from ..usertests import UserTestsDb
 import pytest
 
-pytestmark = pytest.mark.legacy_port  # step 05: web UI user, login and permission pages (auth checks ported in step 04, tests/test_auth.py)
-
-def disable_anon_privs():
-    privs = settings.get_privs()
-    anon = privs["anon"]
-    for key in list(anon.keys()):
-        anon[key] = False
-
-class TestUserById(UserTestsDb):
-    def setUp(self):
-        model.Data.users = {}
-        UserTestsDb.setUp(self)
-
-    def test_one_user(self):
-        self.add_user("ryan", "secret", "admin")
-        user = admin.user_by_id(list(model.Data.users.values()), 1)
-        assert user["name"] == "ryan", user
-        assert user["id"] == 1, user
-
-    def test_two_users(self):
-        self.add_user("ryan", "secret", "admin")
-        self.add_user("joe", "user", "secret")
-        user = admin.user_by_id(list(model.Data.users.values()), 1)
-        assert user["name"] == "ryan", user
-        assert user["id"] == 1, user
-
-    def test_not_found(self):
-        self.add_user("ryan", "secret", "admin")
-        user = admin.user_by_id(list(model.Data.users.values()), 3)
-        assert user is None, user
-
-class TestUsers(UserTestsDb):
-    def setUp(self):
-        cherrybase.cherrypy = admin.cherrypy = fake_cherrypy.FakeCherryPy()
-        self.users = admin.Users()
-        self.renderer = fake_cherrypy.FakeRenderer()
-        admin.render = self.renderer.render
-        model.Data.users = {}
-
-        UserTestsDb.setUp(self)
-
-    def test_index_no_users_page(self):
-        self.users.index()
-
-        assert self.renderer.page == "users_index.html", self.renderer.page
-        assert self.renderer.context["users"] == [], self.renderer.context
-
-    def test_index_context(self):
-        user = self.add_user("ryan", "foo", "admin", "1.1.1.1")
-        self.users.index()
-
-        assert self.renderer.context["users"] == [user], self.renderer.context
-
-    @raises(fake_cherrypy.FakeCherryPy.HTTPRedirect)
-    def test_add_not_admin(self):
-        self.users.add()
-
-    def test_add(self):
-        adminuser = self.add_user("George", "secret", "admin")
-        cherrybase.cherrypy.session["user"] = adminuser
-
-        self.users.add()
-        del cherrybase.cherrypy.session["user"]
-        assert self.renderer.page == "users_add.html", self.renderer.page
-
-    def test_welcome(self):
-        adminuser = self.add_user("George", "secret", "admin")
-        cherrybase.cherrypy.session["user"] = adminuser
-
-        self.users.welcome()
-        del cherrybase.cherrypy.session["user"]
-        assert self.renderer.page == "users_welcome.html", self.renderer.page
-
-    def test_index_no_users_page(self):
-        try:
-            self.users.submitwelcome(name="ryan", password="secret", confirm="secret")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/", details
-        else:
-            assert False, "Should have thrown"
-
-        user = model.Data.users[1]
-        assert user["name"] == "ryan", user
-        assert user["role"] == "admin", user
-        assert user["password"] == model.make_hash("secret"), user
-
-    def test_submitwelcome_no_name(self):
-        try:
-            self.users.submitwelcome(name="", password="secret", confirm="secret")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/welcome", details
-        else:
-            assert False, "Should have thrown"
-
-    def test_submitwelcome_no_password(self):
-        try:
-            self.users.submitwelcome(name="secret", password="", confirm="secret")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/welcome", details
-        else:
-            assert False, "Should have thrown"
-
-    def test_index_passwords_dont_match(self):
-        try:
-            self.users.submitwelcome(name="secret", password="public", confirm="secret")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/welcome", details
-        else:
-            assert False, "Should have thrown"
-
-        expected = " ".join("""<div class="error">
-                                 Passwords did not match
-                                 </div>""".split())
-        actual = " ".join(admin.cherrypy.session["msgs"][0].split())
-
-        assert expected == actual, (expected, actual)
-
-    def test_logout(self):
-        adminuser = self.add_user("George", "secret", "admin", ip="foo")
-        cherrybase.cherrypy.session["user"] = adminuser
-
-        try:
-            self.users.logout(next="spam")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "spam", details.dest
-        else:
-            assert False, "Should have thrown"
-
-    def test_view(self):
-        user = self.add_user("ryan", "foo", "admin", "1.1.1.1")
-        self.users.view("1")
-
-        assert self.renderer.page == "users_view.html", self.renderer.page
-        context = self.renderer.context
-        assert context["title"] == "Memory Serves :: View User ryan", context
-        assert context["viewuser"] == user, context
-
-    def test_login(self):
-        self.users.login(next="foo")
-
-        assert self.renderer.page == "login.html", self.renderer.page
-        context = self.renderer.context
-        assert context["title"] == "Memory Serves :: Log in", context
-        assert context["next"] == "foo", context
-
-    def test_submitlogin_nouser(self):
-        try:
-            self.users.submitlogin(next="foo", name="ryan", password="secret")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/login/?next=foo", details
-        else:
-            assert False, "Should have thrown"
-
-        expected = " ".join("""<div class="error">
-                                 User name or password incorrect.
-                                 </div>""".split())
-        actual = " ".join(admin.cherrypy.session["msgs"][-1].split())
-
-        assert expected == actual, (expected, actual)
-
-    def test_submitlogin_passwords_dontmatch(self):
-        self.add_user("ryan", "admin", "foo", "1.1.1.1")
-
-        try:
-            self.users.submitlogin(next="foo", name="ryan", password="secret")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/login/?next=foo", details
-        else:
-            assert False, "Should have thrown"
-
-        expected = " ".join("""<div class="error">
-                                 User name or password incorrect.
-                                 </div>""".split())
-        actual = " ".join(admin.cherrypy.session["msgs"][-1].split())
-
-        assert expected == actual, (expected, actual)
-
-    def test_submitlogin_passwords_match(self):
-        user = self.add_user("ryan", "secret", "admin", "1.1.1.1")
-
-        print("user:", user)
-        try:
-            self.users.submitlogin(next="foo", name="ryan", password="secret")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect:
-            pass
-        else:
-            assert False, "Should have thrown"
-
-        expected = " ".join("""<div class="success">
-                             Welcome, ryan.
-                             </div>""".split())
-        session = admin.cherrypy.session
-        actual = " ".join(session["msgs"][-1].split())
-
-        assert expected == actual, (expected, actual)
-
-        assert session["user"]["name"] == user["name"], (user, session)
-
-    @raises(fake_cherrypy.FakeCherryPy.HTTPRedirect)
-    def test_permissions_not_admin(self):
-        privs = settings.get_privs()
-        anon = privs["anon"]
-        for key in list(anon.keys()):
-            anon[key] = False
-        self.users.permissions()
-
-    def test_permissions(self):
-        self.add_user("ryan", "foo", "admin", "1.1.1.1")
-        self.users.permissions()
-        assert self.renderer.page == "users_permissions.html", self.renderer.page
-
-    @raises(fake_cherrypy.FakeCherryPy.HTTPRedirect)
-    def test_submit_permissions_not_admin(self):
-        privs = settings.get_privs()
-        anon = privs["anon"]
-        for key in list(anon.keys()):
-            anon[key] = False
-        self.users.submitpermissions(**privs)
-
-    def test_submit_permissions(self):
-        privs = settings.get_privs()
-        user = self.add_user("ryan", "foo", "admin", "1.1.1.1")
-        cherrybase.cherrypy.session["user"] = user
-        try:
-            self.users.submitpermissions(**privs)
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect:
-            msg = "".join(msg for msg in cherrybase.cherrypy.session["msgs"])
-            assert "Configured user preferences" in msg, msg
-
-
-class TestUsersSubmitAdd(UserTestsDb):
-
-    def test_not_admin(self):
-        try:
-            self.users.submitadd(name="ryan", password="secret", confirm="secret", role="user")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        expected = " ".join("""<div class="error">
-                                 You must be an admin to add a user.
-                                 </div>""".split())
-        actual = " ".join(admin.cherrypy.session["msgs"][0].split())
-        print("expected:", expected)
-        print("actual:  ", actual)
-        assert expected == actual, (expected, actual)
-
-    def test_passwords_dont_match(self):
-        adminuser = self.add_user("George", "secret", "admin")
-        cherrybase.cherrypy.session["user"] = adminuser
-
-        try:
-            self.users.submitadd(name="ted", password="public", confirm="secret", role="user")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/add", details
-        else:
-            assert False, "Should have thrown"
-
-    def test_success(self):
-        adminuser = self.add_user("George", "secret", "admin")
-        cherrybase.cherrypy.session["user"] = adminuser
-
-        try:
-            self.users.submitadd(name="ted", password="secret", confirm="secret", role="user")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            print(details, details.dest)
-            assert details.dest == "/users/view/2", details
-        else:
-            assert False, "Should have thrown"
-
-        cherrybase.cherrypy.session = {}
-
-        user = model.Data.users[2]
-        assert user["name"] == "ted", user
-        assert user["role"] == "user", user
-
-class TestUsersSubmitEdit(UserTestsDb):
-    def test_not_logged_in(self):
-
-        cherrybase.cherrypy.session = {}
-        user = self.add_user("Fred", "secret", "secret")
-
-        try:
-            self.users.submitedit(str(user["id"]), name="ryan", password="secret", confirm="secret", role="user")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        expected = " ".join("""<div class="error">
-                                 You must be logged in to edit account info.
-                                 </div>""".split())
-        actual = " ".join(admin.cherrypy.session["msgs"][0].split())
-        print("expected:", expected)
-        print("actual:  ", actual)
-        assert expected == actual, (expected, actual)
-
-
-    def test_not_admin(self):
-        plainuser = self.add_user("George", "secret", "user")
-        cherrybase.cherrypy.session["user"] = plainuser
-
-        user = self.add_user("Fred", "secret", "user")
-
-        try:
-            self.users.submitedit(str(user["id"]), name="ryan", password="secret", confirm="secret", role="user")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        expected = " ".join("""<div class="error">
-                                 You must be an admin to edit another user's account.
-                                 </div>""".split())
-        actual = " ".join(admin.cherrypy.session["msgs"][0].split())
-        print("expected:", expected)
-        print("actual:  ", actual)
-        assert expected == actual, (expected, actual)
-
-    def test_not_admin_switch_to_admin(self):
-        plainuser = self.add_user("George", "secret", "user")
-        cherrybase.cherrypy.session["user"] = plainuser
-
-        try:
-            self.users.submitedit(str(plainuser["id"]),
-                                  name="ryan",
-                                  password="secret",
-                                  confirm="secret",
-                                  role="admin")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        expected = " ".join("""<div class="error">
-                                 You cannot change your role to admin.
-                                 </div>""".split())
-        actual = " ".join(admin.cherrypy.session["msgs"][0].split())
-        print("expected:", expected)
-        print("actual:  ", actual)
-        assert expected == actual, (expected, actual)
-
-
-    def test_passwords_dont_match(self):
-        adminuser = self.add_user("George", "secret", "admin")
-        cherrybase.cherrypy.session["user"] = adminuser
-
-        user = self.add_user("Fred", "public", "secret", "admin")
-
-        try:
-            self.users.submitedit(str(user["id"]), name="ted", password="public", confirm="secret", role="user")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/edit/%(id)s" % user, details.dest
-        else:
-            assert False, "Should have thrown"
-
-    def test_success(self):
-        adminuser = self.add_user("George", "secret", "admin")
-        cherrybase.cherrypy.session["user"] = adminuser
-
-        user = self.add_user("Fred", "secret", "secret")
-
-        try:
-            self.users.submitedit(str(user["id"]), name="ted", password="secret", confirm="secret", role="user")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/view/%(id)s" % user, details
-        else:
-            assert False, "Should have thrown"
-
-        cherrybase.cherrypy.session = {}
-
-        editeduser = model.Data.users[user["id"]]
-        assert editeduser["name"] == "ted", editeduser
-        assert editeduser["role"] == "user", editeduser
-
-
-class TestUsersDb(UserTestsDb):
-
-    @raises(fake_cherrypy.FakeCherryPy.HTTPRedirect)
-    def test_edit_not_admin(self):
-
-        edituser = self.add_user("Fred", "secret", "user")
-        user = self.add_user("Fred", "user", "secret")
-        cherrybase.cherrypy.session["user"] = user
-        self.users.edit(str(edituser["id"]))
-
-    def test_edit(self):
-        adminuser = self.add_user("George", "secret", "admin")
-        cherrybase.cherrypy.session["user"] = adminuser
-
-        user = self.add_user("Fred", "secret", "admin")
-
-        self.users.edit(str(user["id"]))
-        del cherrybase.cherrypy.session["user"]
-        assert self.renderer.page == "users_edit.html", self.renderer.page
-        actual = self.renderer.context["edituser"]
-        assert actual == user, (actual, user)
-
-    def test_edit_not_logged_in(self):
-        self.add_user("George", "secret", "admin")
-        user = self.add_user("Fred", "secret", "admin")
-
-        try:
-            self.users.edit(str(user["id"]))
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/users/", details.dest
-        else:
-            assert False, "Should have thrown"
-
-    def test_delete_not_admin(self):
-        disable_anon_privs()
-        try:
-            self.users.delete("1")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            expected = "User role anon not authorized for privilege site_admin"
-            actual = " ".join(admin.cherrypy.session["msgs"][0].split())
-            assert expected in actual, actual
-            assert details.dest == "/users/login/?next=/users", details.dest
-        else:
-            assert False, "Should have thrown"
-
-    def test_delete(self):
-        adminuser = self.add_user("George", "secret", "admin")
-        cherrybase.cherrypy.session["user"] = adminuser
-
-        assert len(model.Data.users) == 1, model.Data.users
-
-        try:
-            self.users.delete("1")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            cherrybase.cherrypy.session = {}
-            assert len(model.Data.users) == 0, model.Data.users
-            assert details.dest == "/users/", details.dest
-        else:
-            assert False, "Should have thrown"
-
-
-class TestLog(UserTestsDb):
-    def setUp(self):
-        self.log = admin.Log()
-        UserTestsDb.setUp(self)
-
-    def test_index(self):
-        self.log.index()
-        assert self.renderer.page == "log_index.html", self.renderer.page
-
-    def test_clear(self):
-        log1 = model.Log("foo")
-        log1.id = 1
-        log2 = model.Log("bar")
-        log2.id = 2
-        model.Data.log = [model.log2d(log1), model.log2d(log2)]
-
-        admin_user = self.add_user("George", "secret", "admin")
-        cherrybase.cherrypy.session["user"] = admin_user
-        try:
-            self.log.clear()
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            print(details)
-            assert model.Data.log == [], model.Data.log
-        else:
-            assert False, "Should have thrown here"
-
-    @raises(fake_cherrypy.FakeCherryPy.HTTPRedirect)
-    def test_clear_not_admin(self):
-        self.log.clear()
-
-    @raises(fake_cherrypy.FakeCherryPy.HTTPRedirect)
-    def test_clear_raises(self):
-        adminuser = self.add_user("George", "secret", "admin")
-        cherrybase.cherrypy.session["user"] = adminuser
-        self.log.clear()
-
-    def test_errorlog_page(self):
-        fake_getter = lambda filename : "log text\n"
-        with mock.patch("memoryserves_2x.loc.get_log_file_text", fake_getter):
-            self.log.errorlog()
-
-        assert self.renderer.page == "log_error.html", self.renderer.page
-
-    def test_errorlog_context(self):
-        fake_getter = lambda filename : "log text\n"
-        with mock.patch("memoryserves_2x.loc.get_log_file_text", fake_getter):
-            self.log.errorlog()
-
-        context = self.renderer.context
-        assert context["title"] == "Memory Serves :: Server Error Log", context
-
-    def test_serverlog_page(self):
-        fake_getter = lambda filename : "log text\n"
-        with mock.patch("memoryserves_2x.loc.get_log_file_text", fake_getter):
-            self.log.serverlog()
-
-        assert self.renderer.page == "log_server.html", self.renderer.page
-
-    def test_serverlog_context(self):
-        fake_getter = lambda filename : "log text\n"
-        with mock.patch("memoryserves_2x.loc.get_log_file_text", fake_getter):
-            self.log.serverlog()
-
-        context = self.renderer.context
-        assert context["title"] == "Memory Serves :: Server Access Log", context
-
-class TestSetPrivs(unittest.TestCase):
-    def setUp(self):
-        self.privs = settings.get_privs()
-
-    def tearDown(self):
-        settings.Settings.PREFERENCES.update(settings.get_default_prefs())
+from memoryserves import auth
+from memoryserves.web import admin
+
+PW = "secret"
+
+
+@pytest.fixture
+def ryan(store):
+    return store.create_user("ryan", "admin", auth.hash_password(PW))
+
+
+@pytest.fixture
+def as_admin(app_client, ryan):
+    app_client.login("ryan", PW)
+    return app_client
+
+
+@pytest.fixture
+def plain(store):
+    return store.create_user("ted", "user", auth.hash_password(PW))
+
+
+def messages(client, path="/help"):
+    return client.get(path).text
+
+
+class TestUsers:
+    def test_index_no_users_page(self, as_admin, store):
+        body = as_admin.get("/users/").text
+        assert "<h1>Memory Serves Users</h1>" in body
+        assert body.count('href="/users/view/1"') == 3  # nav link, name link and View link
+
+    def test_index_context(self, as_admin, ryan):
+        assert '<a href="/users/view/1">ryan</a>' in as_admin.get("/users/").text
+
+    def test_add_not_admin(self, app_client, ryan):
+        response = app_client.get("/users/add")
+        assert response.location.startswith("/users/login/")
+
+    def test_add(self, as_admin):
+        assert "<h1>Add User</h1>" in as_admin.get("/users/add").text
+
+    def test_welcome(self, app_client):
+        assert "<h1>Welcome to Memory Serves</h1>" in app_client.get("/users/welcome").text
+
+    def test_submitwelcome(self, app_client, store):
+        response = app_client.submit("/users/submitwelcome", {"name": "ryan", "password": PW, "confirm": PW})
+        assert response.location == "/"
+        (user,) = store.list_users()
+        assert (user.name, user.role) == ("ryan", "admin")
+        assert auth.verify_password(PW, user.password_hash)[0]
+        assert "Successfully created admin account for ryan." in messages(app_client)
+
+    def test_submitwelcome_no_name(self, app_client, store):
+        response = app_client.submit("/users/submitwelcome", {"name": "", "password": PW, "confirm": PW})
+        assert response.location == "/users/welcome"
+        assert store.list_users() == []
+
+    def test_submitwelcome_no_password(self, app_client, store):
+        response = app_client.submit("/users/submitwelcome", {"name": "secret", "password": "", "confirm": PW})
+        assert response.location == "/users/welcome"
+        assert store.list_users() == []
+
+    def test_index_passwords_dont_match(self, app_client, store):
+        response = app_client.submit("/users/submitwelcome", {"name": "secret", "password": "public", "confirm": PW})
+        assert response.location == "/users/welcome"
+        assert "Passwords did not match" in messages(app_client)
+        assert store.list_users() == []
+
+    def test_logout(self, as_admin):
+        response = as_admin.submit("/users/logout", {"next": "/spam"})
+        assert response.location == "/spam"
+        assert "You have been logged out." in messages(as_admin)
+        assert "Log In" in as_admin.get("/help").text
+
+    def test_view(self, as_admin, ryan):
+        body = as_admin.get(f"/users/view/{ryan.id}").text
+        assert "<title>Memory Serves :: View User ryan</title>" in body
+        assert '<h1>User "ryan"</h1>' in body
+
+    def test_login(self, app_client):
+        body = app_client.get("/users/login/", {"next": "/foo"}).text
+        assert "<title>Memory Serves :: Log in</title>" in body
+        assert 'name="next" value="/foo"' in body
+
+    def test_submitlogin_nouser(self, app_client):
+        response = app_client.submit("/users/submitlogin", {"next": "/foo", "name": "ryan", "password": PW})
+        assert response.location == "/users/login/?next=%2Ffoo"
+        assert admin.LOGIN_FAILED in messages(app_client)
+
+    def test_submitlogin_passwords_dontmatch(self, app_client, ryan):
+        response = app_client.submit("/users/submitlogin", {"next": "/foo", "name": "ryan", "password": "nope"})
+        assert response.location == "/users/login/?next=%2Ffoo"
+        assert admin.LOGIN_FAILED in messages(app_client)
+
+    def test_submitlogin_passwords_match(self, app_client, ryan):
+        response = app_client.submit("/users/submitlogin", {"next": "/foo", "name": "ryan", "password": PW})
+        assert response.location == "/foo"
+        body = messages(app_client)
+        assert "Welcome, ryan." in body
+        assert f'<a href="/users/view/{ryan.id}">ryan</a>' in body
+
+    def test_permissions_not_admin(self, app_client, ryan):
+        assert app_client.get("/users/permissions").location.startswith("/users/login/")
+
+    def test_permissions(self, as_admin):
+        assert "<h1>Configure User Permissions</h1>" in as_admin.get("/users/permissions").text
+
+    def test_submit_permissions_not_admin(self, app_client, store, ryan):
+        response = app_client.submit("/users/submitpermissions", {"anon.site_admin": "on"})
+        assert response.location.startswith("/users/login/")
+        assert store.get_setting("privileges") is None
+
+    def test_submit_permissions(self, as_admin, store):
+        response = as_admin.submit("/users/submitpermissions", {"guest.rec_create": "on"})
+        assert response.location == "/users/"
+        assert "Configured user preferences" in messages(as_admin)
+        assert store.get_setting("privileges")["guest"]["rec_create"]
+
+
+class TestUsersSubmitAdd:
+    def test_not_admin(self, app_client, store, ryan):
+        response = app_client.submit("/users/submitadd", {"name": "ted", "password": PW, "confirm": PW, "role": "user"})
+        assert response.location.startswith("/users/login/")
+        assert "User role anon not authorized for privilege site_admin" in messages(app_client, response.location)
+        assert store.get_user_by_name("ted") is None
+
+    def test_passwords_dont_match(self, as_admin, store):
+        response = as_admin.submit("/users/submitadd", {"name": "ted", "password": "public", "confirm": PW, "role": "user"})
+        assert response.location == "/users/add"
+        assert store.get_user_by_name("ted") is None
+
+    def test_success(self, as_admin, store):
+        response = as_admin.submit("/users/submitadd", {"name": "ted", "password": PW, "confirm": PW, "role": "user"})
+        ted = store.get_user_by_name("ted")
+        assert response.location == f"/users/view/{ted.id}"
+        assert ted.role == "user"
+
+
+class TestUsersSubmitEdit:
+    def test_not_logged_in(self, app_client, store, ryan):
+        response = app_client.submit(f"/users/submitedit/{ryan.id}", {"name": "x", "password": PW, "confirm": PW})
+        assert response.location.startswith("/users/login/")
+        assert "You must be logged in to edit account info." in messages(app_client)
+        assert store.get_user(ryan.id).name == "ryan"
+
+    def test_not_admin(self, app_client, store, ryan, plain):
+        app_client.login("ted", PW)
+        response = app_client.submit(f"/users/submitedit/{ryan.id}", {"name": "x", "password": PW, "confirm": PW})
+        assert response.location == "/"
+        assert "You must be an admin to edit another user&#39;s account." in messages(app_client)
+        assert store.get_user(ryan.id).name == "ryan"
+
+    def test_not_admin_switch_to_admin(self, app_client, store, ryan, plain):
+        app_client.login("ted", PW)
+        response = app_client.submit(f"/users/submitedit/{plain.id}", {"name": "ted", "role": "admin"})
+        assert response.location == f"/users/edit/{plain.id}"
+        assert "You cannot change your role." in messages(app_client)
+        assert store.get_user(plain.id).role == "user"
+
+    def test_passwords_dont_match(self, as_admin, store, plain):
+        response = as_admin.submit(f"/users/submitedit/{plain.id}", {"name": "ted", "password": "public", "confirm": PW})
+        assert response.location == f"/users/edit/{plain.id}"
+        assert "Passwords did not match" in messages(as_admin)
+
+    def test_success(self, as_admin, store, plain):
+        response = as_admin.submit(f"/users/submitedit/{plain.id}",
+                                   {"name": "teddy", "password": "new", "confirm": "new", "role": "guest"})
+        assert response.location == f"/users/view/{plain.id}"
+        edited = store.get_user(plain.id)
+        assert (edited.name, edited.role) == ("teddy", "guest")
+        assert auth.verify_password("new", edited.password_hash)[0]
+
+
+class TestUsersDb:
+    def test_edit_not_admin(self, app_client, ryan, plain):
+        app_client.login("ted", PW)
+        assert app_client.get(f"/users/edit/{ryan.id}").location == "/"
+
+    def test_edit(self, as_admin, plain):
+        body = as_admin.get(f"/users/edit/{plain.id}").text
+        assert 'value="ted"' in body
+        assert '<option value="user" selected>User</option>' in body
+
+    def test_edit_not_logged_in(self, app_client, ryan):
+        assert app_client.get(f"/users/edit/{ryan.id}").location.startswith("/users/login/")
+
+    def test_delete_not_admin(self, app_client, store, ryan):
+        response = app_client.submit(f"/users/delete/{ryan.id}")
+        assert "User role anon not authorized for privilege site_admin" in messages(app_client, response.location)
+        assert store.get_user(ryan.id) is not None
+
+    def test_delete(self, as_admin, store, plain):
+        response = as_admin.submit(f"/users/delete/{plain.id}")
+        assert response.location == "/users/"
+        assert store.get_user(plain.id) is None
+        assert [u.name for u in store.list_users()] == ["ryan"]
+
+
+class TestLog:
+    def test_index(self, as_admin):
+        assert "<h1>Memory Serves Log</h1>" in as_admin.get("/log/").text
+
+    def test_clear(self, as_admin, store):
+        store.add_log("info", "something")
+        response = as_admin.submit("/log/clear")
+        assert response.location == "/log/"
+        assert store.list_log() == []
+        assert "Cleared log." in messages(as_admin)
+
+    def test_clear_not_admin(self, app_client, store, ryan):
+        store.add_log("info", "something")
+        app_client.submit("/log/clear")
+        assert len(store.list_log()) == 1
+
+    def test_errorlog_page(self, as_admin):
+        assert "<h1>Memory Serves Error Log</h1>" in as_admin.get("/log/errorlog").text
+
+    def test_errorlog_context(self, as_admin):
+        assert "<title>Memory Serves :: Server Error Log</title>" in as_admin.get("/log/errorlog").text
+
+    def test_serverlog_page(self, as_admin):
+        assert "<h1>Memory Serves Access Log</h1>" in as_admin.get("/log/serverlog").text
+
+    def test_serverlog_context(self, as_admin):
+        assert "<title>Memory Serves :: Server Access Log</title>" in as_admin.get("/log/serverlog").text
+
+
+class TestSetPrivs:
+    def setup_method(self):
+        self.privs = auth.default_privileges()
+
+    def granted(self):
+        return sorted((r, a) for r in self.privs for a in self.privs[r] if self.privs[r][a])
 
     def test_empty(self):
-        data = {}
-        admin.set_privs(self.privs, data)
-        assert not self.privs['admin']['tm_create']
-        for role in list(self.privs.keys()):
-            for action in list(self.privs[role].keys()):
-                assert not self.privs[role][action], (role, action)
+        admin.set_privs(self.privs, {})
+        assert self.granted() == []
 
     def test_set_one(self):
-        data = {'admin.tm_create' : 'on'}
-        admin.set_privs(self.privs, data)
-        assert self.privs['admin']['tm_create']
-        for role in list(self.privs.keys()):
-            for action in list(self.privs[role].keys()):
-                if role != 'admin' or action != 'tm_create':
-                    assert not self.privs[role][action], (role, action)
+        admin.set_privs(self.privs, {"admin.tm_create": "on"})
+        assert self.granted() == [("admin", "tm_create")]
 
     def test_set_two(self):
-        data = {'guest.rec_create' : 'on',
-                'admin.tm_create' : 'on'}
-        admin.set_privs(self.privs, data)
-        assert self.privs['guest']['rec_create']
-        assert self.privs['admin']['tm_create']
-        for role in list(self.privs.keys()):
-            for action in list(self.privs[role].keys()):
-                if role not in ('admin', 'guest') or action not in ('tm_create', 'rec_create'):
-                    assert not self.privs[role][action], (role, action)
+        admin.set_privs(self.privs, {"admin.tm_create": "on", "guest.rec_create": "on"})
+        assert self.granted() == [("admin", "tm_create"), ("guest", "rec_create")]
 
 
-class TestAdmin(unittest.TestCase):
-    def setUp(self):
-        self.admin = admin.Admin()
-        cherrybase.cherrypy = admin.cherrypy = fake_cherrypy.FakeCherryPy()
-        self.renderer = fake_cherrypy.FakeRenderer()
-        admin.render = self.renderer.render
-
-    def test_index(self):
-        self.admin.index()
-        assert self.renderer.page == "admin_index.html", self.renderer.page
+class TestAdmin:
+    def test_index(self, as_admin):
+        assert "<h1>Memory Serves Admin Interface</h1>" in as_admin.get("/admin/").text

@@ -1,0 +1,58 @@
+## users_permissions.html
+<%inherit file="base.html" />
+<%!
+ROLES = ("admin", "user", "guest", "anon")
+SECTIONS = (
+    (None, (("site_admin", "Site Admin"),)),
+    ("TMs and Glossaries", (("tm_create", "Create"), ("tm_read", "Read"), ("tm_update", "Update"), ("tm_delete", "Delete"))),
+    ("Records", (("rec_create", "Create"), ("rec_read", "Read"), ("rec_update", "Update"), ("rec_delete", "Delete"))),
+)
+%>
+
+<%def name="content()">
+
+${msg}
+
+<h1>Configure User Permissions</h1>
+
+<form action="/users/submitpermissions/" method="post">
+    <input type="hidden" name="csrf_token" value="${csrf_token}" />
+    <div>
+    <table class="grid">
+        <tr>
+            <th>&nbsp;</th>
+            <th>Admin</th>
+            <th>User</th>
+            <th>Guest</th>
+            <th>Anon</th>
+        </tr>
+    % for headline, rows in SECTIONS:
+        % if headline:
+        <tr>
+            <th colspan="5" class="headline">${headline}</th>
+        </tr>
+        % endif
+        % for priv, label in rows:
+        <tr>
+            <th>${label}</th>
+            % for role in ROLES:
+            <td><input type="checkbox" name="${role}.${priv}" ${'checked' if privs[role][priv] else ''} /></td>
+            % endfor
+        </tr>
+        % endfor
+    % endfor
+    </table>
+
+    <div style="padding-top: 10px;">
+        <input type="submit" value="Submit" />
+    </div>
+    </div>
+</form>
+
+<h2>Actions</h2>
+<ul>
+    <li><a href="/users/">List Users</a></li>
+    <li><a href="/admin/">Admin</a></li>
+</ul>
+
+</%def>

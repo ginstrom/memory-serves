@@ -1,8 +1,9 @@
-import unittest
-from memoryserves_2x import presentation
-import pytest
+"""2.x presentation tests, ported to memoryserves.presentation (step 05)."""
 
-pytestmark = pytest.mark.legacy_port
+import unittest
+
+from memoryserves import presentation
+
 
 class TestFormatNum(unittest.TestCase):
     def test_1(self):
@@ -18,5 +19,5 @@ class TestFormatNum(unittest.TestCase):
         assert actual == "spam", actual
 
     def test_unicode(self):
-        actual = presentation.format_num("spam")
-        assert actual == "spam", actual
+        actual = presentation.format_num("spam日本語")
+        assert actual == "spam日本語", actual

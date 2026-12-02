@@ -1,0 +1,60 @@
+## records/edit.html
+<%inherit file="/base.html" />
+
+<%def name="content()">
+
+    ${msg}
+
+    <h1>Edit Record</h1>
+
+    <form action="/records/submitedit/${mem_id}/${record.id}" method="post">
+        <input type="hidden" name="csrf_token" value="${csrf_token}" />
+        <fieldset>
+
+        <table class="form">
+            <tr>
+                <td><label for="source">Source</label></td>
+                <td><textarea name="source" id="source">${record.source}</textarea></td>
+            </tr>
+            <tr>
+                <td><label for="trans">Translation</label></td>
+                <td><textarea name="trans" id="trans">${record.trans}</textarea></td>
+            </tr>
+            <tr>
+                <td><label for="context">Context</label></td>
+                <td><textarea name="context" id="context">${record.context}</textarea></td>
+            </tr>
+            <tr>
+                <td><label for="reliability">Reliability</label></td>
+                <td>
+                    <select name="reliability" id="reliability">
+                    % for i in range(10):
+                        <option value="${i}" ${'selected' if i == record.reliability else ''}>${i}</option>
+                    % endfor
+                    </select>
+                </td>
+            </tr>
+            <tr>
+                <td></td>
+                <td><input type="checkbox" name="validated" id="validated" value="true" ${'checked' if record.validated else ''} /> Validated<br /></td>
+            </tr>
+        </table>
+
+        </fieldset>
+
+        <br clear="all" />
+        <div style="float:right;">
+            <input type="submit" value="Submit" />
+        </div>
+    </form>
+
+<div style="margin-top: 20px">
+<ul>
+    <li><a href="/${dirname}/view/${mem_id}">View ${memtype}</a></li>
+% if can("rec_delete"):
+    <li>${post_button("/records/delete/%s/%s/" % (mem_id, record.id), "Delete Record", form_id="delete_record", next="/%s/browse/%s/%s" % (dirname, mem_id, page))}</li>
+% endif
+</ul>
+</div>
+
+</%def>

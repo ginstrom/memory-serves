@@ -1,11 +1,8 @@
-#!/usr/bin/env python
+"""2.x language tests, ported to memoryserves.web.language (step 05)."""
 
 import unittest
 
-from memoryserves_2x import language
-import pytest
-
-pytestmark = pytest.mark.legacy_port
+from memoryserves.web import language
 
 
 class TestGetCodes(unittest.TestCase):

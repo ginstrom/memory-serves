@@ -1,0 +1,70 @@
+## search/search.html: search one memory or glossary
+<%inherit file="/base.html" />
+<%namespace name="common" file="/_common.html"/>
+<%namespace name="parts" file="/search/_parts.html"/>
+
+<%def name="content()">
+<% base = "/%s/search/%s/" % (dirname, item["id"]) %>
+<h1>Search <a href="/${dirname}/view/${item["id"]}">${item["name"]}</a></h1>
+
+<div class="search-top">
+    <div class="search-main">
+${parts.search_form(base)}
+<div>
+% if queryfilters:
+<a href="${base}">New Search</a> |
+<a href="/${dirname}/replace/${item["id"]}/${replacelink}">Replace in Results</a> |
+% endif
+<a href="/${dirname}/search-help/" id="showhelp" data-label="Search Help">Search Help &gt;&gt;</a>
+</div>
+${parts.search_help()}
+    <div id="message_field">
+        ${msg}
+    </div>
+    </div>
+    <div class="search-filters">
+${parts.query_filters(base)}
+    </div>
+</div>
+
+% if records:
+<hr />
+<% page_link = lambda n: "%s%s/%s" % (base, n, replacelink) %>
+${common.paginator(page_link)}
+${common.record_rows(records, (page - 1) * page_size + 1)}
+${common.paginator(page_link)}
+% endif
+
+<table border="0">
+    <tr>
+        <td style="border:none;" valign="top">
+<h2>${title_string}</h2>
+<ul>
+    <li><a href="/${dirname}/">List</a></li>
+    <li><a href="/${dirname}/add">Upload</a></li>
+</ul>
+        </td>
+        <td style="border:none;" valign="top">
+<h2>Search</h2>
+<ul>
+    <li><a href="${base}">New Search</a></li>
+    <li><a href="/${dirname}/replace/${item["id"]}/">Replace</a></li>
+    % if records:
+    <li><a href="/${dirname}/searchdownload/${item["id"]}/${replacelink}">Download Results</a></li>
+    % endif
+</ul>
+        </td>
+        <td style="border:none;" valign="top">
+<h2>${item["name"]}</h2>
+<ul>
+    <li><a href="/${dirname}/view/${item["id"]}">View</a></li>
+    <li><a href="/${dirname}/browse/${item["id"]}/1">Browse</a></li>
+    <li><a href="/${dirname}/download/${item["id"]}">Download</a></li>
+    % if can("tm_update"):
+    <li><a href="/${dirname}/edit/${item["id"]}">Edit Properties</a></li>
+    % endif
+</ul>
+        </td>
+    </tr>
+</table>
+</%def>

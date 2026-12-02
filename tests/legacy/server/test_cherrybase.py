@@ -1,206 +1,105 @@
-#coding: UTF8
-"""
-Enter module description here.
+"""2.x ``cherrybase`` tests, ported to ``memoryserves.web.context``, ``web.downloads`` and
+``auth`` (step 05).
 
+``cherrybase`` was split: request helpers are ``web.context``, the Felix XML helpers
+(``to_date``, ``replacer``) are ``web.downloads``, user roles and attribution are ``auth``
+(``role_for``, ``attribute_user``). Messages are now ``(kind, text)`` pairs rendered escaped,
+not HTML strings, and the log goes to the store. 2.x named anonymous edits after the server's
+computer name when the client IP was the server's own (``Ryan``/``Ryan-PC`` in these tests);
+3.x uses a user's stored ``ip`` and otherwise ``anonymous`` (C4), so ``TestGetUserName`` checks
+that instead. ``test_time`` (a ``time.struct_time``) is deleted: the store only holds datetimes.
 """
 
-import unittest
-import socket
 import datetime
-import time
 
-from .. import fake_cherrypy
-from memoryserves_2x import model
-from memoryserves_2x import cherrybase
 import pytest
 
-pytestmark = pytest.mark.legacy_port
+from memoryserves import auth
+from memoryserves.model import User
+from memoryserves.web import downloads
 
 
-class TestGetUserRole(unittest.TestCase):
+class TestGetUserRole:
     def test_no_user(self):
-        session = {}
-        actual = cherrybase.get_user_role(session)
-        expected = "anon"
-
-        assert actual == expected, actual
+        assert auth.role_for(None) == "anon"
 
     def test_user_admin(self):
-        session = {"user" : {"role" : "admin"}}
-        actual = cherrybase.get_user_role(session)
-        expected = "admin"
-
-        assert actual == expected, actual
+        assert auth.role_for(User(1, "x", "admin", "")) == "admin"
 
 
-def test_log_mem_failure():
-    model.Data.log = []
-    cherrybase.log_mem_failure(1)
-    log = model.Data.log
-    assert len(log) == 1, model.Data.log
-    assert log[0]["message"] == "Memory with id: 1 not found", log
+def test_log_mem_failure(app_client, store):
+    store.create_user("admin", "admin", auth.hash_password("pw"))
+    app_client.login("admin", "pw")
+    app_client.submit("/records/delete/1/1", {"next": "/"})
+    assert [e.message for e in store.list_log()][0] == "Memory with id: 1 not found"
 
 
-def setUpModule():
-    cherrybase.cherrypy = fake_cherrypy.FakeCherryPy()
-
-class FakeUser:
-    def __init__(self, name=None):
-        self.name = name
-
-
-class TestToDate(unittest.TestCase):
-    def test_plain(self):
-        thedate = "2009/10/10 11:11:11"
-        actual = cherrybase.to_date(thedate)
-        assert actual == str(thedate), (actual, thedate)
-
-    def test_uni(self):
-        thedate = "2009/10/10 11:11:11"
-        actual = cherrybase.to_date(thedate)
-        assert actual == thedate, (actual, thedate)
-
+class TestToDate:
     def test_datetime(self):
-        thedate = "2009/10/10 11:11:11"
-        actual = cherrybase.to_date(datetime.datetime(2009, 10, 10, 11, 11, 11))
-        assert actual == thedate, (actual, thedate)
+        assert downloads.to_date(datetime.datetime(2009, 10, 10, 11, 11, 11)) == "2009/10/10 11:11:11"
 
-    def test_time(self):
-        thedate = "2009/10/10 11:11:11"
-        thetime = time.localtime()
-        actual = cherrybase.to_date(thetime)
-        assert actual.startswith(str(thetime.tm_year)), actual
+    def test_aware_utc_is_shown_in_local_time(self):
+        when = datetime.datetime(2009, 10, 10, 11, 11, 11, tzinfo=datetime.UTC)
+        assert downloads.to_date(when) == when.astimezone().strftime("%Y/%m/%d %H:%M:%S")
 
-
-class TestMessages(unittest.TestCase):
-    def setUp(self):
-        cherrybase.cherrypy = fake_cherrypy.FakeCherryPy()
-
-    def test_add_plain(self):
-        cherrybase.cherrypy.session["msgs"] = []
-        cherrybase.add_message("message")
-        msgs = cherrybase.cherrypy.session["msgs"]
-        assert msgs == ["message"], cherrybase.cherrypy.session
-
-    def test_add_fresh(self):
-        cherrybase.add_message("message")
-        msgs = cherrybase.cherrypy.session["msgs"]
-        assert msgs == ["message"], cherrybase.cherrypy.session
-
-    def test_get_plain(self):
-        cherrybase.add_message("spam")
-        cherrybase.add_message("eggs")
-        msg = cherrybase.get_messages()
-        assert msg == "spam\neggs", msg
-        msgs = cherrybase.get_messages()
-        assert not msgs, msgs
+    def test_none_is_now(self):
+        assert downloads.to_date(None).startswith(str(datetime.date.today().year))
 
 
-class TestInitContext(unittest.TestCase):
-    def test_logged_in(self):
-        context = cherrybase.init_context()
-        assert not context["logged_in"], context
+class TestMessages:
+    def test_add_plain(self, app_client, store):
+        store.create_user("admin", "admin", auth.hash_password("pw"))
+        app_client.login("admin", "pw")
+        assert "Welcome, admin." in app_client.get("/help").text
 
-class TestReplacer(unittest.TestCase):
+    def test_get_clears(self, app_client, store):
+        store.create_user("admin", "admin", auth.hash_password("pw"))
+        app_client.login("admin", "pw")
+        app_client.get("/help")
+        assert "Welcome, admin." not in app_client.get("/help").text
+
+
+class TestInitContext:
+    def test_logged_in(self, app_client, store):
+        store.create_user("admin", "admin", auth.hash_password("pw"))
+        body = app_client.get("/help").text
+        assert "Log In" in body and "Log Out" not in body
+
+
+class TestReplacer:
     def test_empty(self):
-        text = ""
-        replaced = cherrybase.replacer(text)
-        assert text == "", text
+        assert downloads.replacer("") == ""
+
     def test_normal(self):
-        text = "foo"
-        replaced = cherrybase.replacer(text)
-        assert replaced == "foo", replaced
+        assert downloads.replacer("foo") == "foo"
+
     def test_tab(self):
-        text = "\t"
-        replaced = cherrybase.replacer(text)
-        assert replaced == "&#9;", replaced
+        assert downloads.replacer("\t") == "&#9;"
+
     def test_japanese(self):
-        text = "日本語"
-        replaced = cherrybase.replacer(text)
-        assert replaced == "日本語", replaced
-
-class TestLog(unittest.TestCase):
-
-    def setUp(self):
-        model.Data.log = []
-
-    def test_info(self):
-        message = "You have been infoed"
-        cherrybase.log_info(message)
-
-        assert len(model.Data.log) == 1, model.Data.log
-
-        log = model.Data.log[0]
-        assert log["message"] == message, log
-        assert log["severity"] == "info", log
-
-    def test_warn(self):
-        message = "You have been warned"
-        cherrybase.log_warning(message)
-
-        assert len(model.Data.log) == 1, model.Data.log
-
-        log = model.Data.log[0]
-        assert log["message"] == message, log
-        assert log["severity"] == "warn", log
-
-    def test_error(self):
-        message = "You have been errored"
-        cherrybase.log_error(message)
-
-        assert len(model.Data.log) == 1, model.Data.log
-
-        log = model.Data.log[0]
-        assert log["message"] == message, log
-        assert log["severity"] == "error", log
+        assert downloads.replacer("日本語") == "日本語"
 
 
-class TestGetUserName(unittest.TestCase):
-    def test_nosession(self):
-        assert cherrybase.get_username() == "Ryan-PC", cherrybase.get_username()
-
-    def test_session_user(self):
-        user = model.User("Fred", "user", "secret")
-        user.id = 1
-        user = model.user2d(user)
-        session = dict(user=user)
-        actual = cherrybase.get_username(session)
-        assert actual == "Fred", actual
-
-    def test_session_no_user_ip_match(self):
-        """
-        Ensure that the username for a non-logged-in user is the same as the computer name.
-        """
-
-        ip = socket.gethostbyname(socket.gethostname())
-        session = dict(ip=ip)
-        actual = cherrybase.get_username(session)
-        assert actual == "Ryan", actual
-
-    def test_session_no_user_ip_match_username_set(self):
-        """
-        Ensure that when we retrieve the username and there is no session, the computer name is set as the username.
-        """
-
-        ip = socket.gethostbyname(socket.gethostname())
-        session = dict(ip=ip)
-        cherrybase.get_username(session)
-        assert session["username"] == "Ryan", session
-
-    def test_session_nouser_ip_nomatch(self):
-        ip = "1.1.1.1"
-        session = dict(ip=ip)
-        actual = cherrybase.get_username(session)
-        assert actual == "Ryan-PC", actual
-
-    def test_session_nouser_ip_nomatch_username_set(self):
-        ip = "1.1.1.1"
-        session = dict(ip=ip)
-        cherrybase.get_username(session)
-        assert session["username"] == "Ryan-PC", session
+class TestLog:
+    @pytest.mark.parametrize("severity", ["info", "warn", "error"])
+    def test_severity(self, store, severity):
+        store.add_log(severity, f"You have been {severity}ed")
+        (entry,) = store.list_log()
+        assert (entry.severity, entry.message) == (severity, f"You have been {severity}ed")
 
 
-    def test_session_has_username(self):
-        session = dict(username="Betty")
-        actual = cherrybase.get_username(session)
-        assert actual == "Betty", actual
+class TestGetUserName:
+    def test_nosession(self, store):
+        assert auth.attribute_user(None, "", store) == "anonymous"
+
+    def test_session_user(self, store):
+        fred = store.create_user("Fred", "user", "x")
+        assert auth.attribute_user(fred, "1.1.1.1", store) == "Fred"
+
+    def test_session_no_user_ip_match(self, store):
+        store.create_user("Ryan", "user", "x", ip="10.0.0.5")
+        assert auth.attribute_user(None, "10.0.0.5", store) == "Ryan"
+
+    def test_session_nouser_ip_nomatch(self, store):
+        store.create_user("Ryan", "user", "x", ip="10.0.0.5")
+        assert auth.attribute_user(None, "1.1.1.1", store) == "anonymous"

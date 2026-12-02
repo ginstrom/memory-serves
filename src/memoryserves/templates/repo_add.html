@@ -1,0 +1,22 @@
+## repo_add.html: the upload pages (memories/add.html, glossaries/add.html)
+<%inherit file="/base.html" />
+
+<%def name="content()">
+
+    <h1>Add ${type_name}</h1>
+
+    <form action="/${dirname}/add" method="post" enctype="multipart/form-data" style="width:600px; margin-top:20px;">
+        <input type="hidden" name="csrf_token" value="${csrf_token}" />
+        <fieldset style="width:100%;">
+        <label for="file_input">filename:</label>
+        <input id="file_input" type="file" name="memory_file" />
+        <input type="submit" value="Upload" id="submit" />
+        </fieldset>
+    </form>
+
+    ${msg}
+
+    <hr />
+
+    <p><a href="/${dirname}/">List ${title_string.lower()}</a></p>
+</%def>

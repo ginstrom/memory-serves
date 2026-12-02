@@ -5,23 +5,20 @@
 
 ``GlobalSearch.index`` is now ``search.search_records(store, None, queryfilters)`` and the
 global replace handlers are ``search.replace_find``/``replace_record``/``replace_all`` with
-``memory_id=None``. The pages themselves (templates, links, the search-results download) are
-steps 05 and 08, and those tests stay marked ``legacy_port``. Deleted tests are listed in the
-step 03 execution record.
+``memory_id=None``. Step 05 ports the pages and the search-results
+download (``TestGlobalSearchPage``) to ``app_client``. Deleted tests are listed in the step 03
+execution record.
 """
 
 import unittest
 import datetime
 import io as StringIO
 
-from lxml import objectify
+import xml.etree.ElementTree as ET
+
 import pytest
 
-from .. import fake_cherrypy
-from memoryserves import search
-from memoryserves_2x import globalsearch as gs
-from memoryserves_2x import model as model_2x
-from memoryserves_2x import cherrybase
+from memoryserves import __version__, search
 
 UTC = datetime.timezone.utc
 
@@ -32,120 +29,58 @@ def _utc(value):
     return value
 
 
-@pytest.mark.legacy_port  # steps 05 and 08: the global search pages and download
-class TestGlobalSearchPage(unittest.TestCase):
-    def setUp(self):
-        cherrybase.cherrypy = gs.cherrypy = fake_cherrypy.FakeCherryPy()
+class TestGlobalSearchPage:
+    """The global search and replace pages and the results download, through ``app_client``.
+    The download's file format is step 08's; these check what the page hands out."""
 
-        self.repo = gs.GlobalSearch()
-
-        self.renderer = fake_cherrypy.FakeRenderer()
-        self.old_render = gs.render
-        gs.render = self.renderer.render
-
-        mem = model_2x.Memory("test", "m")
-        mem.id = 1
-        self.mem = model_2x.TranslationMemory(model_2x.mem2d(mem))
-        assert self.mem.mem["id"] == 1, self.mem.mem
-        model_2x.Data.memories[1] = self.mem
-
-    def tearDown(self):
-        gs.cherrypy.session = {}
-        cherrybase.cherrypy.session = {}
-        gs.render = self.old_render
+    @pytest.fixture(autouse=True)
+    def _memory(self, store):
+        self.store = store
+        self.mem = store.create_memory({"name": "test", "memtype": "m", "creator": "x"})
 
     def add_record(self, source, trans, **kwds):
-        rec = model_2x.Record(source, trans, **kwds)
-        if "last_modified" not in kwds:
-            rec.last_modified=datetime.datetime.now()
-        mem = model_2x.Data.memories[1]
-        rec.memory_id = mem.mem["id"]
-        mem.add_record(rec)
-        return rec
+        return self.store.upsert_record(self.mem.id, {"source": source, "trans": trans, **kwds})[0]
 
+    def test_searchdownload_empty(self, app_client):
+        response = app_client.get("/globalsearch/download", {"queryfilters": "does not exist"})
+        assert response.header("Content-Type").startswith("application/xml")
+        root = ET.fromstring(response.body)
+        assert root.findtext("head/creator") == "anonymous"
+        assert root.findtext("head/creation_tool") == "MemoryServes"
+        assert root.findtext("head/creation_tool_version") == __version__
+        assert root.findtext("head/num_records") == "0"
+        assert root.findtext("head/locked") == "false"
+        assert root.findtext("head/is_memory") == "true"
+        assert list(root.find("records")) == []
 
-    def test_searchdownload_empty(self):
-        gs.render = self.old_render
-        content = self.repo.download(["does not exist"])
+    def test_search_download_two_records_one_match(self, app_client):
+        self.add_record("xxx", "yyy")
+        self.add_record("aaa", "bbb")
+        root = ET.fromstring(app_client.get("/globalsearch/download", {"queryfilters": "xxx"}).body)
+        assert len(root.find("records")) == 1
 
-        headers = gs.cherrypy.response.headers
-        assert headers['Content-Type'] == 'application/xml', headers
-        assert headers['Content-Length'] == len(content), headers
+    def test_search_help(self, app_client):
+        assert "<h1>Search Help</h1>" in app_client.get("/globalsearch/search_help").text
 
-        tree = objectify.parse(StringIO.StringIO(content))
-        root = tree.getroot()
+    def test_string_qf_to_list(self, app_client):
+        body = app_client.get("/globalsearch/", {"page": "1", "tofind": "spam", "queryfilters": "egg"}).text
+        assert '<p>egg (<a href="/globalsearch/?queryfilters=spam">Remove</a>)</p>' in body
+        assert '<p>spam (<a href="/globalsearch/?queryfilters=egg">Remove</a>)</p>' in body
 
-        mem = model_2x.Data.memories[1].mem
-        assert root.head.creator.text == "Ryan-PC", root.head.creator.text
-        assert root.head.created_on.text == str(mem["created_on"]), root.head.created_on.text
-        assert root.head.creation_tool.text == "MemoryServes", root.head.creation_tool.text
-        assert root.head.creation_tool_version.text == model_2x.VERSION, root.head.creation_tool_version.text
-        assert root.head.num_records.text == "0", root.head.num_records.text
-        assert root.head.locked.text == "false", root.head.locked.text
-        assert root.head.is_memory.text == "true", root.head.is_memory.text
-        print(dir(root.records))
-        assert root.records.getchildren() == [], root.records
-
-
-    def test_search_download_two_records_one_match(self):
-        gs.render = self.old_render
-
-        rec1 = self.add_record("xxx", "yyy")
-        rec2 = self.add_record("aaa", "bbb")
-        rec2.id = 2
-
-        content = self.repo.download(["xxx"])
-
-        headers = gs.cherrypy.response.headers
-        assert headers['Content-Type'] == 'application/xml', headers
-        assert headers['Content-Length'] == len(content), headers
-
-        tree = objectify.parse(StringIO.StringIO(content))
-        root = tree.getroot()
-
-        assert root.head.creator.text == "Ryan-PC", root.head.creator.text
-        assert len(root.records) == 1, root.records
-
-
-    def test_search_help(self):
-
-        self.repo.search_help()
-
-        assert self.renderer.page == "search/help.html", self.renderer.page
-
-    ##############
-    # index
-    ##############
-
-    def test_string_qf_to_list(self):
-        self.repo.index("1", "spam", "egg")
-
-        queryfilters = self.renderer.context["queryfilters"]
-        expected = [{'removelink': '?queryfilters=spam', 'term': 'egg'}, {'removelink': '?queryfilters=egg', 'term': 'spam'}]
-        assert queryfilters == expected, queryfilters
-        assert isinstance(queryfilters[0], dict), queryfilters
-
-    def test_empty_string(self):
+    def test_empty_string(self, app_client):
         self.add_record("spam", "egg")
-        self.repo.index("1", "")
+        body = app_client.get("/globalsearch/", {"page": "1", "tofind": ""}).text
+        assert "<h1>Global Search</h1>" in body
+        assert "mainsource_0" not in body
 
-        assert self.renderer.page == "search/globalsearch.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
+    def test_replace(self, app_client):
+        body = app_client.get("/globalsearch/replace/").text
+        assert "<h1>Global Replace</h1>" in body
+        assert 'name="replacefrom" id="replacefrom" type="text" value=""' in body
 
-
-    def test_replace(self):
-        self.repo.replace("1")
-
-        assert self.renderer.page == "search/globalreplace.html", self.renderer.page
-        context = self.renderer.context
-        assert context["replacefrom"] == "", context
-
-    def test_replace_queryfilters(self):
-        self.repo.replace(["foo"])
-
-        assert self.renderer.page == "search/globalreplace.html", self.renderer.page
-        context = self.renderer.context
-        assert context["queryfilters"] == [{'removelink': '', 'term': 'foo'}], context["queryfilters"]
+    def test_replace_queryfilters(self, app_client):
+        body = app_client.get("/globalsearch/replace/", {"queryfilters": "foo"}).text
+        assert '<p>foo (<a href="/globalsearch/replace/">Remove</a>)</p>' in body
 
 
 class StoreTester:
