@@ -1,7 +1,8 @@
 #coding: UTF8
 """
-Enter module description here.
-
+2.x settings tests. Step 03 ports the normalizer, the preference defaults and storing
+preferences (now ``Store`` settings instead of a pickled prefs file). The CherryPy configuration,
+host and command line are step 05's, and those tests stay marked ``legacy_port``.
 """
 
 import unittest
@@ -10,19 +11,12 @@ import socket
 from unittest import mock
 
 from memoryserves_2x import loc
-from memoryserves_2x import settings
+from memoryserves_2x import settings as settings_2x
+from memoryserves import settings
 import pytest
-
-pytestmark = pytest.mark.legacy_port
 
 
 class TestNormalizer(unittest.TestCase):
-    def setUp(self):
-        self.old_normalizer = settings.normalize
-
-    def tearDown(self):
-        settings.normalize = self.old_normalizer
-
     def test_plain(self):
         normalizer = settings.make_normalizer({})
         val = normalizer("SPAM")
@@ -76,9 +70,10 @@ class TestNormalizer(unittest.TestCase):
         assert val == "カキグカキグ", val.encode("utf-8")
 
 
+@pytest.mark.legacy_port  # step 05: CherryPy configuration
 class TestGetLocalConfig(unittest.TestCase):
     def test_favicon(self):
-        config = settings.get_local_config()
+        config = settings_2x.get_local_config()
         favicon = config['/favicon.ico']
         assert favicon['tools.staticfile.on']
         filename = favicon['tools.staticfile.filename'].lower()
@@ -87,7 +82,7 @@ class TestGetLocalConfig(unittest.TestCase):
         assert filename == expected, filename
 
     def test_media(self):
-        config = settings.get_local_config()
+        config = settings_2x.get_local_config()
         media = config['/media']
         assert media['tools.staticdir.on']
         dirname = media['tools.staticdir.dir'].lower()
@@ -96,6 +91,7 @@ class TestGetLocalConfig(unittest.TestCase):
         assert dirname == expected, dirname
 
 
+@pytest.mark.legacy_port  # step 05: CherryPy configuration
 class TestGetGlobalConfig(unittest.TestCase):
     def setUp(self):
         self.old_waf = loc.we_are_frozen
@@ -104,83 +100,85 @@ class TestGetGlobalConfig(unittest.TestCase):
         loc.we_are_frozen = self.old_waf
 
     def test_not_frozen(self):
-        config = settings.get_global_config()
+        config = settings_2x.get_global_config()
         assert config["global"]["log.screen"], config
 
     def test_frozen(self):
         loc.we_are_frozen = lambda: True
-        config = settings.get_global_config()
+        config = settings_2x.get_global_config()
         assert not config["global"]["log.screen"], config
         assert config["global"]['log.access_file'].endswith("access.log"), config
 
 
-class TestGetPrefs(unittest.TestCase):
-    def setUp(self):
-        self.old_getter = settings._get_prefs_filename
+class TestGetPrefs:
+    """2.x ``get_prefs``: preferences now come from the store, with ``settings.DEFAULTS``."""
 
-    def tearDown(self):
-        settings._get_prefs_filename = self.old_getter
-
-    def test_normal(self):
-        prefs = settings.get_prefs()
+    def test_normal(self, store):
         for key in "normalize_case normalize_hira normalize_width".split():
-            assert key in prefs, prefs
+            assert store.get_setting(key) is not None, key
 
-    def test_bogus_file(self):
-        settings._get_prefs_filename = lambda: "c:\\does_not_exist.txt"
-        prefs = settings.get_prefs()
+    def test_bogus_file(self, store):
+        # 2.x: a missing prefs file gives the defaults. A new store has no settings rows.
+        # (show_systray_icon is step 05's tray setting.)
         expected = {'normalize_hira': True,
-                    'show_systray_icon': True,
                     'normalize_case': True,
-                    'normalize_width': True}
+                    'normalize_width': True,
+                    'one_trans_per_source': False}
         for key, val in list(expected.items()):
-            assert expected[key] == prefs[key], (key, expected[key], prefs[key])
+            assert store.get_setting(key) == val, (key, val, store.get_setting(key))
+        assert settings.DEFAULTS == expected
 
 
-class TestSerializationPrefs(unittest.TestCase):
-    def test_serialize(self):
-        old_prefs = settings.get_prefs()
+class TestSerializationPrefs:
+    def test_serialize(self, tmp_path):
+        from memoryserves.store import Store
+
+        store = Store.open(tmp_path / "prefs.db")
+        old_prefs = {key: store.get_setting(key) for key in settings.DEFAULTS}
+        store.set_setting("spam", "egg")
+        store.close()
+
+        store = Store.open(tmp_path / "prefs.db")
         try:
-            settings.serialize_prefs({"spam": "egg"})
-            new_prefs = settings.get_prefs()
-            assert new_prefs["spam"] == "egg", new_prefs
-            for key in list(old_prefs.keys()):
-                assert new_prefs[key] == new_prefs[key], (new_prefs[key], old_prefs[key])
+            assert store.get_setting("spam") == "egg"
+            for key, value in old_prefs.items():
+                assert store.get_setting(key) == value, (key, value)
         finally:
-            settings.serialize_prefs(old_prefs)
+            store.close()
 
 
 class TestGetWeb(unittest.TestCase):
+    @pytest.mark.legacy_port  # step 05: host configuration
     def test_get_host(self):
-        host = settings.get_host()
+        host = settings_2x.get_host()
         expected = socket.gethostbyname(socket.gethostname())
         assert host == expected, (host, expected)
 
     def test_get_port(self):
-        port = settings.get_port()
-        assert port == settings.Settings.PORT, port
+        assert settings.PORT == 8765, settings.PORT
 
 
+@pytest.mark.legacy_port  # step 05: command line
 class TestGetCommandLineConfig(unittest.TestCase):
     """
     Tests for `get_command_line_config` function.
     """
     def test_port(self):
-        settings.Settings.PORT = 1
-        options = settings.get_command_line_config(settings.get_get_config(), "--port 9500".split())
-        settings.reflect_command_line_options(options)
-        assert settings.Settings.PORT == 9500, settings.Settings
+        settings_2x.Settings.PORT = 1
+        options = settings_2x.get_command_line_config(settings_2x.get_get_config(), "--port 9500".split())
+        settings_2x.reflect_command_line_options(options)
+        assert settings_2x.Settings.PORT == 9500, settings_2x.Settings
 
     def test_threads(self):
-        settings.Settings.NUM_THREADS = 1
-        options = settings.get_command_line_config(settings.get_get_config(), "--threads 10".split())
-        settings.reflect_command_line_options(options)
-        assert settings.Settings.NUM_THREADS == 10, settings.Settings
+        settings_2x.Settings.NUM_THREADS = 1
+        options = settings_2x.get_command_line_config(settings_2x.get_get_config(), "--threads 10".split())
+        settings_2x.reflect_command_line_options(options)
+        assert settings_2x.Settings.NUM_THREADS == 10, settings_2x.Settings
 
     def test_echo(self):
         with mock.patch("memoryserves_2x.settings.pprint") as mpprint:
-            options = settings.get_command_line_config(settings.get_get_config(), ["--echo-settings"])
-            settings.reflect_command_line_options(options)
-            mpprint.pprint.assert_called_once_with(settings.Settings.PREFERENCES)
+            options = settings_2x.get_command_line_config(settings_2x.get_get_config(), ["--echo-settings"])
+            settings_2x.reflect_command_line_options(options)
+            mpprint.pprint.assert_called_once_with(settings_2x.Settings.PREFERENCES)
 
 

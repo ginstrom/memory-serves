@@ -1,5 +1,8 @@
 """
 Unit tests for dataloader module
+
+The 2.x save loop (TestSave) is gone: the store commits every write (step 03). The repair
+helpers for 2.x pickled data are kept for step 06 (legacy import).
 """
 
 import unittest
@@ -72,35 +75,3 @@ class TestMassageRecords(unittest.TestCase):
         expected = {"source": "s", "trans": "t"}
         list(dataloader.massage_records(records))
         assert actual == expected, actual
-
-
-class TestSave(unittest.TestCase):
-    """
-    Unit tests for save thread.
-    """
-    def test_save_and_continue(self):
-        """
-        The save_and_quit function does a save and then sends a quit message.
-        """
-        with mock.patch("memoryserves_2x.dataloader.do_save") as msave:
-            with mock.patch("memoryserves_2x.dataloader.time") as mtime:
-                dataloader.save_and_continue()
-                msave.assert_called_once_with()
-                mtime.time.assert_called_with()
-
-    def test_save_and_quit(self):
-        """
-        The save_and_quit function does a save and then sends a quit message.
-        """
-        with mock.patch("memoryserves_2x.dataloader.do_save") as msave:
-            with mock.patch("memoryserves_2x.dataloader.threading") as mthread:
-                dataloader.save_and_quit()
-                msave.assert_called_once_with()
-                mthread.Timer.assert_called_once_with(1, dataloader.do_quit)
-
-    def test_background_save_should_quit(self):
-        with mock.patch("memoryserves_2x.dataloader.save_and_quit") as msave:
-            dataloader.SHOULD_QUIT = True
-            dataloader.background_save()
-            msave.assert_called_once_with()
-

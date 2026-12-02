@@ -2,6 +2,11 @@
 """
 Unit tests for the `repository` module
 
+Step 03 ports the record-key and record parts: memory creation (``Store.create_memory``), the
+one-translation-per-source key (``Store`` setting) and the memory search-and-replace data side
+(``search.replace_find``/``replace_record``/``replace_all``). The pages, uploads and downloads
+are steps 05 and 08, and those tests stay marked ``legacy_port``. Deleted tests are listed in the
+step 03 execution record.
 """
 
 import unittest
@@ -23,10 +28,11 @@ from memoryserves_2x import presentation
 from memoryserves_2x import settings
 from memoryserves_2x import loc
 from memoryserves_2x import repository
+from memoryserves import search as search_3
 from ..data import GLOSS_1
 import pytest
 
-pytestmark = pytest.mark.legacy_port
+UTC = datetime.timezone.utc
 
 repository.logger.setLevel(logging.DEBUG)
 
@@ -105,6 +111,7 @@ class Source:
         self.filename = name
         self.file = StringIO.StringIO(text)
 
+@pytest.mark.legacy_port  # step 05: adding an uploaded Felix memory file
 class TestRepository(unittest.TestCase):
     def setUp(self):
         model.Data.memories = {}
@@ -132,6 +139,7 @@ class TestRepository(unittest.TestCase):
 
 
 
+@pytest.mark.legacy_port  # step 08: Felix XML download
 class TestSetIsMemory(unittest.TestCase):
     def test_mem(self):
         item = model.TranslationMemory(dict(memtype="m", records={}))
@@ -146,6 +154,7 @@ class TestSetIsMemory(unittest.TestCase):
         assert context["is_memory"] == "false", context
 
 
+@pytest.mark.legacy_port  # step 08: Felix XML download
 class TestCreateDownloadFile(unittest.TestCase):
     def setUp(self):
 
@@ -375,31 +384,26 @@ class TestCreateDownloadFile(unittest.TestCase):
             assert a == e, (a, e)
 
 
-class TestCreateMemoryConfig1(unittest.TestCase):
-    def setUp(self):
-        repo = repository.Repository("memory")
-        repo.session = FakeSession()
-        data = dict(creator="spam",
-                  normalize_case=True,
-                  normalize_hira=True,
-                  normalize_width=True,
-                  created_on="2008/01/01 01:01:01",
+class TestCreateMemoryConfig1:
+    """2.x ``Repository.create_memory`` is ``Store.create_memory``. The per-memory
+    ``normalize_*`` copies of the preferences are gone (normalization is a store setting)."""
+
+    @pytest.fixture(autouse=True)
+    def _mem(self, store):
+        data = dict(name="foo.xml",
+                  memtype="m",
+                  creator="spam",
+                  created_on="2008-01-01T01:01:01Z",
                   source_language="Japanese",
                   target_language="English",
                   spammy_param="beans beans spam and egg")
-        self.mem = repo.create_memory("foo.xml", data)
+        self.mem = store.create_memory(data)
 
-    def test_normalize_case(self):
-        assert self.mem.mem["normalize_case"], self.mem.mem
-    def test_normalize_hira(self):
-        assert self.mem.mem["normalize_hira"], self.mem.mem
-    def test_normalize_width(self):
-        assert self.mem.mem["normalize_width"], self.mem.mem
     def test_creator(self):
-        assert self.mem.mem["creator"] == "spam", self.mem.mem
+        assert self.mem.creator == "spam", self.mem
     def test_created_on(self):
 
-        t = self.mem.mem["created_on"]
+        t = self.mem.created_on
 
         assert t.year == 2008, t
         assert t.month == 1, t
@@ -409,42 +413,37 @@ class TestCreateMemoryConfig1(unittest.TestCase):
         assert t.second == 1, t
 
     def test_source_language(self):
-        assert self.mem.mem["source_language"] == "Japanese", self.mem.mem
+        assert self.mem.source_language == "Japanese", self.mem
     def test_target_language(self):
-        assert self.mem.mem["target_language"] == "English", self.mem.mem
+        assert self.mem.target_language == "English", self.mem
     def test_memtype(self):
-        assert self.mem.mem["memtype"] == "m", self.mem.mem
+        assert self.mem.memtype == "m", self.mem
 
-class TestCreateMemoryConfig2(unittest.TestCase):
-    def setUp(self):
-        repo = repository.Repository("glossary")
-        repo.session = FakeSession()
-        data = dict(creator="parrot",
-                  normalize_case=False,
-                  normalize_hira=False,
-                  normalize_width=False,
+class TestCreateMemoryConfig2:
+    @pytest.fixture(autouse=True)
+    def _mem(self, store):
+        data = dict(name="foo.xml",
+                  memtype="g",
+                  creator="parrot",
                   source_language="Danish",
                   target_language="Welsh",
                   notes="this is a note",
                   spammy_param="nailed to the perch")
-        self.mem = repo.create_memory("foo.xml", data)
+        self.mem = store.create_memory(data)
 
-    def test_normalize_case(self):
-        assert not self.mem.mem["normalize_case"], self.mem
-    def test_normalize_hira(self):
-        assert not self.mem.mem["normalize_hira"], self.mem
-    def test_normalize_width(self):
-        assert not self.mem.mem["normalize_width"], self.mem
     def test_creator(self):
-        assert self.mem.mem["creator"] == "parrot", self.mem
+        assert self.mem.creator == "parrot", self.mem
     def test_created_on(self):
-        assert str(self.mem.mem["created_on"]).startswith("201"), self.mem
+        now = datetime.datetime.now(UTC)
+        assert abs(now - self.mem.created_on) < datetime.timedelta(minutes=1), self.mem
     def test_source_language(self):
-        assert self.mem.mem["source_language"] == "Danish", self.mem
+        assert self.mem.source_language == "Danish", self.mem
     def test_target_language(self):
-        assert self.mem.mem["target_language"] == "Welsh", self.mem
+        assert self.mem.target_language == "Welsh", self.mem
+    def test_notes(self):
+        assert self.mem.notes == "this is a note", self.mem
     def test_memtype(self):
-        assert self.mem.mem["memtype"] == "g", self.mem
+        assert self.mem.memtype == "g", self.mem
 
 
 class RepoTester(unittest.TestCase):
@@ -480,6 +479,7 @@ class RepoTester(unittest.TestCase):
         return rec
 
 
+@pytest.mark.legacy_port  # step 05: the merge page
 class TestMerge(RepoTester):
     memtype = "m"
     classtype = repository.Memories
@@ -492,6 +492,7 @@ class TestMerge(RepoTester):
     def test_memory_missing(self):
         self.repo.merge("11")
 
+@pytest.mark.legacy_port  # step 05: memory pages (step 08: downloads)
 class TestMemories(RepoTester):
     memtype = "m"
     classtype = repository.Memories
@@ -760,184 +761,7 @@ class TestMemories(RepoTester):
         context = self.renderer.context
         assert context["queryfilters"] == [{'removelink': '', 'term': 'foo'}], context["queryfilters"]
 
-    def test_replace_find(self):
-        records = model.Data.memories[1].mem["records"]
-        records[model.MAKE_KEY(dict(source="foo", trans="bar"))] = model.MemoryRecord(source="foo",
-                                         trans="bar",
-                                         id=1)
-        self.repo.replace_find("1", "source:*", "XXX")
-
-        assert self.renderer.page == "search/replace.html", self.renderer.page
-        context = self.renderer.context
-
-        assert context["result"].source == "XXX", context["result"].source
-        assert context["result"].trans == "bar", context["result"].trans
-        assert context["result"].source_cmp == "xxx", context["result"].source_cmp
-        assert context["result"].id == 1, context["result"].id
-
-        assert context["found"] == records[model.MAKE_KEY(dict(source="foo", trans="bar"))], context["found"]
-
-
-    def test_replace_find_with_queryfilters(self):
-        records = model.Data.memories[1].mem["records"]
-        records[model.MAKE_KEY(dict(source="foo", trans="bar"))] = model.MemoryRecord(source="foo",
-                                         trans="bar",
-                                         id=1)
-        records[model.MAKE_KEY(dict(source="foo", trans="spam"))] = model.MemoryRecord(source="foo",
-                                         trans="spam",
-                                         id=2)
-        self.repo.replace_find("1", "source:*", "XXX", queryfilters=["trans:spam"])
-
-        assert self.renderer.page == "search/replace.html", self.renderer.page
-        context = self.renderer.context
-
-        assert context["result"].source == "XXX", context["result"].source
-        assert context["result"].trans == "spam", context["result"].trans
-        assert context["result"].source_cmp == "xxx", context["result"].source_cmp
-        assert context["result"].id == 2, context["result"].id
-
-        assert context["found"] == records[model.MAKE_KEY(dict(source="foo", trans="spam"))], context["found"]
-
-    def test_replace_replace(self):
-        records = model.Data.memories[1].mem["records"]
-        records[model.MAKE_KEY(dict(source="foo", trans="bar"))] = model.MemoryRecord(source="foo",
-                                         trans="bar",
-                                         id=1)
-        records[model.MAKE_KEY(dict(source="spam", trans="egg"))] = model.MemoryRecord(source="spam",
-                                         trans="egg",
-                                         id=3,
-                                         last_modified=datetime.datetime.now())
-        self.repo.replace_replace("1", "source:*", "XXX", nth_item="3")
-
-        assert self.renderer.page == "search/replace.html", self.renderer.page
-        found = records[("XXX", "egg")]
-        assert len(records) == 2, records
-
-        assert found.source == "XXX", found
-        assert found.trans == "egg", found
-
-    def test_replace_replace_to_dup(self):
-        records = model.Data.memories[1].mem["records"]
-        records[model.MAKE_KEY(dict(source="XXX", trans="bar"))] = model.MemoryRecord(source="XXX",
-                                         trans="bar",
-                                         id=1)
-        records[model.MAKE_KEY(dict(source="spam", trans="bar"))] = model.MemoryRecord(source="spam",
-                                         trans="bar",
-                                         id=3,
-                                         last_modified=datetime.datetime.now())
-        self.repo.replace_replace("1", "source:spam", "XXX", nth_item="3")
-
-        assert self.renderer.page == "search/replace.html", self.renderer.page
-        assert len(records) == 1, records
-        found = records[model.MAKE_KEY(dict(source="XXX", trans="bar"))]
-
-        assert found.source == "XXX", found
-        assert found.trans == "bar", found
-
-        message = self.renderer.context["msg"]
-        assert "There was another record with the" in message, message
-
-
-    def test_replace_replace_no_mem(self):
-        """
-        Make sure we through the right error if the memory isn't found
-        """
-
-        try:
-            self.repo.replace_replace("2", "source:*", "XXX", nth_item="3")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/memories/", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        message = repository.cherrypy.session["msgs"][0]
-        assert "Memory with id 2 not found" in message, message
-
-    def test_replace_replace_not_found(self):
-        """
-        Make sure we through the right error if the memory isn't found
-        """
-        records = model.Data.memories[1].mem["records"]
-        records[model.MAKE_KEY(dict(source="foo", trans="bar"))] = model.MemoryRecord(source="foo",
-                                         trans="bar",
-                                         id=1)
-        records[model.MAKE_KEY(dict(source="spam", trans="egg"))] = model.MemoryRecord(source="spam",
-                                         trans="egg",
-                                         id=3,
-                                         last_modified=datetime.datetime.now())
-
-        try:
-            self.repo.replace_replace("1", "source:*", "XXX", nth_item="4")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/memories/replace/1", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        message = repository.cherrypy.session["msgs"][0]
-        assert "No more records found with these criteria" in message, message
-
-    def test_replace_all(self):
-        records = model.Data.memories[1].mem["records"]
-
-        self.add_record("foo", "bar")
-        rec2 = self.add_record("spam", "egg")
-        rec2.id = 3
-
-        try:
-            self.repo.replace_all("1", "source:*", "XXX")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/memories/replace/1", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        assert len(records) == 2, records
-        rec1 = records[model.MAKE_KEY(dict(source="XXX", trans="bar"))]
-        rec2 = records[model.MAKE_KEY(dict(source="XXX", trans="egg"))]
-
-        assert rec1.source == "XXX", rec1
-        assert rec2.source == "XXX", rec2
-
-        assert rec1.trans == "bar", rec1
-        assert rec2.trans == "egg", rec2
-
-
-    def test_replace_all_with_queryfilters(self):
-        records = model.Data.memories[1].mem["records"]
-        self.add_record("foo", "bar")
-        self.add_record("foo", "spam")
-
-        try:
-            self.repo.replace_all("1", "source:*", "XXX", queryfilters=["trans:spam"])
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/memories/replace/1", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        assert len(records) == 2, records
-        rec1 = records[("foo", "bar")]
-        rec2 = records[("XXX", "spam")]
-
-        assert rec1.source == "foo", rec1
-        assert rec2.source == "XXX", rec2
-
-        assert rec1.trans == "bar", rec1
-        assert rec2.trans == "spam", rec2
-
-    def test_replace_delete(self):
-        records = model.Data.memories[1].mem["records"]
-        self.add_record("foo", "bar")
-        self.add_record("foo", "spam")
-
-        try:
-            self.repo.replace_all("1", "source:foo", "action:delete")
-        except fake_cherrypy.FakeCherryPy.HTTPRedirect as details:
-            assert details.dest == "/memories/replace/1", details.dest
-        else:
-            assert False, "Should have thrown"
-
-        assert len(records) == 0, records
-
-
+@pytest.mark.legacy_port  # step 08: Felix XML download
 class TestDownload(RepoTester):
 
     memtype = "m"
@@ -981,6 +805,7 @@ class TestDownload(RepoTester):
         for e, a in zip(expected.splitlines(), content.splitlines()):
             assert e == a, (e, a)
 
+@pytest.mark.legacy_port  # step 08: TMX download
 class TestDownloadTmx(RepoTester):
 
     memtype = "m"
@@ -1026,6 +851,7 @@ class TestDownloadTmx(RepoTester):
             assert e == a, (e, a)
 
 
+@pytest.mark.legacy_port  # step 05: glossary pages
 class TestGlossaries(RepoTester):
     memtype = "g"
     classtype = repository.Glossaries
@@ -1065,6 +891,7 @@ class TestGlossaries(RepoTester):
         assert "Added" in message, message
 
 
+@pytest.mark.legacy_port  # step 05: merging an uploaded Felix memory file
 class TestMergeUpload(RepoTester):
     memtype = "m"
     classtype = repository.Memories
@@ -1088,6 +915,7 @@ class TestMergeUpload(RepoTester):
         assert len(records) == 2, records
 
 
+@pytest.mark.legacy_port  # step 08: TMX download
 class TestMakeTmx(RepoTester):
     memtype = "m"
     classtype = repository.Memories
@@ -1139,18 +967,120 @@ class TestMakeTmx(RepoTester):
     #    assert content
 
 
-class TestReflectOneTrans(unittest.TestCase):
-    def setUp(self):
-        self.old_maker = model.MAKE_KEY
-    def tearDown(self):
-        model.MAKE_KEY = self.old_maker
+class TestReflectOneTrans:
+    """2.x ``reflect_one_trans`` switched ``model.MAKE_KEY``; the key now follows the store
+    setting ``one_trans_per_source``."""
 
-    def test_True(self):
-        model.MAKE_KEY = None
-        repository.reflect_one_trans(True)
-        assert model.MAKE_KEY == model.make_key_source, model.MAKE_KEY
+    def test_True(self, store):
+        mem = store.create_memory(dict(name="m", memtype="m"))
+        store.set_setting("one_trans_per_source", True)
+        first, _ = store.upsert_record(mem.id, dict(source="s", trans="t1"))
+        second, created = store.upsert_record(mem.id, dict(source="s", trans="t2"))
+        assert not created and second.id == first.id, second
 
-    def test_False(self):
-        model.MAKE_KEY = None
-        repository.reflect_one_trans(False)
-        assert model.MAKE_KEY == model.make_key_both, model.MAKE_KEY
+    def test_False(self, store):
+        mem = store.create_memory(dict(name="m", memtype="m"))
+        store.set_setting("one_trans_per_source", True)
+        store.set_setting("one_trans_per_source", False)
+        first, _ = store.upsert_record(mem.id, dict(source="s", trans="t1"))
+        second, created = store.upsert_record(mem.id, dict(source="s", trans="t2"))
+        assert created and second.id != first.id, second
+
+
+class TestMemoryReplace:
+    """2.x ``Repository.replace_find``/``replace_replace``/``replace_all``, data side."""
+
+    @pytest.fixture(autouse=True)
+    def _store(self, store):
+        self.store = store
+        self.mem = store.create_memory(dict(name="RepoTester", memtype="m"))
+        self.other = store.create_memory(dict(name="Other", memtype="m"))
+        store.upsert_record(self.other.id, dict(source="foo", trans="other memory"))
+
+    def add_record(self, source, trans, **kwds):
+        return self.store.upsert_record(self.mem.id, dict(source=source, trans=trans, **kwds))[0]
+
+    def records(self):
+        return [(r.source, r.trans) for r in self.store.list_records(self.mem.id, 0, 100)]
+
+    def test_replace_find(self):
+        rec = self.add_record("foo", "bar")
+        hit = search_3.replace_find(self.store, self.mem.id, "source:*", "XXX", [])
+
+        assert hit.result.source == "XXX", hit.result.source
+        assert hit.result.trans == "bar", hit.result.trans
+        assert search_3.store_normalizer(self.store)(hit.result.source) == "xxx", hit.result
+        assert hit.result.id == rec.id, hit.result.id
+        assert hit.found == rec, hit.found
+
+    def test_replace_find_with_queryfilters(self):
+        self.add_record("foo", "bar")
+        rec2 = self.add_record("foo", "spam")
+        hit = search_3.replace_find(self.store, self.mem.id, "source:*", "XXX", ["trans:spam"])
+
+        assert hit.result.source == "XXX", hit.result.source
+        assert hit.result.trans == "spam", hit.result.trans
+        assert hit.result.id == rec2.id, hit.result.id
+        assert hit.found == rec2, hit.found
+
+    def test_replace_replace(self):
+        self.add_record("foo", "bar")
+        rec2 = self.add_record("spam", "egg")
+        stored, duplicate = search_3.replace_record(self.store, self.mem.id, rec2.id, "source:*", "XXX")
+
+        assert not duplicate
+        assert self.records() == [("foo", "bar"), ("XXX", "egg")], self.records()
+        assert stored.id == rec2.id, stored
+
+    def test_replace_replace_to_dup(self):
+        self.add_record("XXX", "bar")
+        rec2 = self.add_record("spam", "bar")
+        stored, duplicate = search_3.replace_record(self.store, self.mem.id, rec2.id, "source:spam", "XXX")
+
+        assert duplicate  # 2.x: "There was another record with the same information."
+        assert self.records() == [("XXX", "bar")], self.records()
+        assert stored.id == rec2.id, stored
+
+    def test_replace_replace_to_dup_one_trans(self):
+        self.store.set_setting("one_trans_per_source", True)
+        self.add_record("XXX", "bar")
+        rec2 = self.add_record("spam", "other")
+        stored, duplicate = search_3.replace_record(self.store, self.mem.id, rec2.id, "source:spam", "XXX")
+
+        assert duplicate
+        assert self.records() == [("XXX", "other")], self.records()
+
+    def test_replace_replace_no_mem(self):
+        rec = self.add_record("foo", "bar")
+        assert search_3.replace_record(self.store, self.mem.id + 100, rec.id, "source:*", "XXX") is None
+
+    def test_replace_replace_not_found(self):
+        self.add_record("foo", "bar")
+        rec2 = self.add_record("spam", "egg")
+        assert search_3.replace_record(self.store, self.mem.id, rec2.id + 100, "source:*", "XXX") is None
+
+    def test_replace_all(self):
+        self.add_record("foo", "bar")
+        self.add_record("spam", "egg")
+        assert search_3.replace_all(self.store, self.mem.id, "source:*", "XXX", []) == 2
+        assert self.records() == [("XXX", "bar"), ("XXX", "egg")], self.records()
+        assert self.store.list_records(self.other.id, 0, 10)[0].source == "foo"
+
+    def test_replace_all_with_queryfilters(self):
+        self.add_record("foo", "bar")
+        self.add_record("foo", "spam")
+        assert search_3.replace_all(self.store, self.mem.id, "source:*", "XXX", ["trans:spam"]) == 1
+        assert self.records() == [("foo", "bar"), ("XXX", "spam")], self.records()
+
+    def test_replace_all_into_one_key(self):
+        self.add_record("a", "t")
+        self.add_record("b", "t")
+        assert search_3.replace_all(self.store, self.mem.id, "source:*", "XXX", []) == 2
+        assert self.records() == [("XXX", "t")], self.records()
+
+    def test_replace_delete(self):
+        self.add_record("foo", "bar")
+        self.add_record("foo", "spam")
+        assert search_3.replace_all(self.store, self.mem.id, "source:foo", "action:delete", []) == 2
+        assert self.records() == [], self.records()
+        assert self.store.memory_size(self.other.id) == 1

@@ -143,35 +143,7 @@ class TestApi(ApiTester):
 
 
 
-    def test_synch_prefs_and_mem_true(self):
-        prefs = {}
-        prefs["normalize_case"] = True
-        prefs["normalize_hira"] = True
-        prefs["normalize_width"] = True
-
-        mem = getmem(1)
-        self.api.synch_prefs_and_mem(prefs, mem)
-
-        mem = getmem(1)
-
-        assert mem.mem["normalize_case"], mem
-        assert mem.mem["normalize_hira"], mem
-        assert mem.mem["normalize_width"], mem
-
-    def test_synch_prefs_and_mem_false(self):
-        prefs = {}
-        prefs["normalize_case"] = False
-        prefs["normalize_hira"] = False
-        prefs["normalize_width"] = False
-
-        mem = getmem(1)
-        self.api.synch_prefs_and_mem(prefs, mem)
-
-        mem = getmem(1)
-
-        assert not mem.mem["normalize_case"], mem
-        assert not mem.mem["normalize_hira"], mem
-        assert not mem.mem["normalize_width"], mem
+    pass  # test_synch_prefs_and_mem_*: replaced by the store's match cache (step 03)
 
 
 

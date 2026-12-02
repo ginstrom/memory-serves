@@ -1,24 +1,42 @@
 #encoding: UTF8
-#!/usr/bin/env python
+"""
+2.x search tests, ported to memoryserves.search and memoryserves.store (step 03).
 
-import logging
-import unittest
+Records no longer carry ``source_cmp``/``trans_cmp``; where a 2.x test checked them, the port
+checks ``norm(...)`` of the text, which is what 2.x stored there. The 2.x search page tests now
+call ``search.search_records`` on a store; the page rendering itself (template, ``dirname``,
+query-filter links) is step 05's, and those tests stay marked ``legacy_port``. Deleted tests are
+listed in the step 03 execution record.
+"""
+
 import datetime
+import unittest
+
+import pytest
 
 from ..compat import raises
 
-from .. import fake_cherrypy
-from memoryserves_2x import main
-from memoryserves_2x import model
-from memoryserves_2x import settings
-from memoryserves_2x import search
+from memoryserves import model
+from memoryserves import search
+from memoryserves import settings
+from memoryserves_2x import model as model_2x
 from memoryserves_2x import repository
-import pytest
+from .. import fake_cherrypy
 
-pytestmark = pytest.mark.legacy_port
+UTC = datetime.timezone.utc
+norm = settings.DEFAULT_NORMALIZER
 
 
-search.logger.setLevel(logging.DEBUG)
+def _utc(value):
+    if isinstance(value, datetime.datetime) and value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value
+
+
+def make_record(source, trans, **fields):
+    fields = {k: _utc(v) for k, v in fields.items()}
+    return model.Record(id=0, memory_id=0, source=source, trans=trans, **fields)
+
 
 class TestMakeXmlFilename(unittest.TestCase):
     def test_bare(self):
@@ -189,18 +207,6 @@ class TestTermToDate(unittest.TestCase):
         assert when.month == 10, when
         assert when.day == 1, when
 
-class TestEnsureU(unittest.TestCase):
-    def test_unicode(self):
-        term = "spam"
-        term = search.ensure_u(term)
-        assert isinstance(term, str)
-        assert term == "spam", term
-
-    def test_utf8(self):
-        term = "spam"
-        term = search.ensure_u(term)
-        assert isinstance(term, str)
-        assert term == "spam", term
 
 class TestSearchQuery(unittest.TestCase):
     def test_init(self):
@@ -475,8 +481,7 @@ class TestSearchQueryRegex(unittest.TestCase):
 class TestDoReplacement(unittest.TestCase):
     def setUp(self):
 
-        self.record = model.MemoryRecord(source="The source string",
-                                   trans="The translation string",
+        self.record = make_record("The source string", "The translation string",
                                    context="This is the context",
                                    date_created=datetime.datetime(2009, 1, 1),
                                    created_by="Ryan Ginstrom",
@@ -492,8 +497,8 @@ class TestDoReplacement(unittest.TestCase):
         result = search.do_replacement(context)
         assert result.source == "That source string", result
         assert result.trans == "That translation string", result
-        assert result.source_cmp == "that source string", result
-        assert result.trans_cmp == "that translation string", result.trans_cmp
+        assert norm(result.source) == "that source string", result
+        assert norm(result.trans) == "that translation string", norm(result.trans)
 
 
     def test_source(self):
@@ -502,17 +507,16 @@ class TestDoReplacement(unittest.TestCase):
                        replaceto="xxx")
         result = search.do_replacement(context)
         assert result.source == "The xxx string", result
-        assert result.source_cmp == "the xxx string", result.source_cmp
+        assert norm(result.source) == "the xxx string", norm(result.source)
 
     def test_source_bold(self):
         self.record.source = "<b>I love source</b>"
-        self.record.source_cmp = settings.normalize(self.record.source)
         context = dict(found=self.record,
                        replacefrom="source:source",
                        replaceto="xxx")
         result = search.do_replacement(context)
         assert result.source == "<b>I love xxx</b>", result
-        assert result.source_cmp == "i love xxx", result
+        assert norm(result.source) == "i love xxx", result
 
     def test_source_not_changed(self):
         context = dict(found=self.record,
@@ -520,7 +524,7 @@ class TestDoReplacement(unittest.TestCase):
                        replaceto="xxx")
         result = search.do_replacement(context)
         assert self.record.source == "The source string", self.record
-        assert self.record.source_cmp == "the source string", self.record
+        assert norm(self.record.source) == "the source string", self.record
 
     def test_source_japanese(self):
         self.record.source = "本日は晴天なり"
@@ -529,7 +533,7 @@ class TestDoReplacement(unittest.TestCase):
                        replaceto="昨夜")
         result = search.do_replacement(context)
         assert result.source == "昨夜は晴天なり", result
-        assert result.source_cmp == "昨夜ハ晴天ナリ", result.source_cmp.encode("utf-8")
+        assert norm(result.source) == "昨夜ハ晴天ナリ", norm(result.source)
 
     def test_source_asterisk(self):
         context = dict(found=self.record,
@@ -537,7 +541,7 @@ class TestDoReplacement(unittest.TestCase):
                        replaceto="xxx")
         result = search.do_replacement(context)
         assert result.source == "xxx", result
-        assert result.source_cmp == "xxx", result
+        assert norm(result.source) == "xxx", result
 
     def test_trans(self):
         context = dict(found=self.record,
@@ -545,7 +549,7 @@ class TestDoReplacement(unittest.TestCase):
                        replaceto="xxx")
         result = search.do_replacement(context)
         assert result.trans == "The xxx string", result
-        assert result.trans_cmp == "the xxx string", result
+        assert norm(result.trans) == "the xxx string", result
 
     def test_trans_asterisk(self):
         context = dict(found=self.record,
@@ -553,7 +557,7 @@ class TestDoReplacement(unittest.TestCase):
                        replaceto="xxx")
         result = search.do_replacement(context)
         assert result.trans == "xxx", result
-        assert result.trans_cmp == "xxx", result
+        assert norm(result.trans) == "xxx", result
 
     def test_context(self):
         context = dict(found=self.record,
@@ -646,8 +650,7 @@ class TestDoReplacement(unittest.TestCase):
 class TestDoReplacementRegex(unittest.TestCase):
     def setUp(self):
 
-        self.record = model.MemoryRecord(source="The source string",
-                                   trans="The translation string",
+        self.record = make_record("The source string", "The translation string",
                                    context="This is the context",
                                    date_created=datetime.datetime(2009, 1, 1),
                                    created_by="Ryan Ginstrom",
@@ -664,8 +667,8 @@ class TestDoReplacementRegex(unittest.TestCase):
         result = search.do_replacement(context)
         assert result.source == "That-source string", result
         assert result.trans == "That-translation string", result
-        assert result.source_cmp == "that-source string", result
-        assert result.trans_cmp == "that-translation string", result.trans_cmp
+        assert norm(result.source) == "that-source string", result
+        assert norm(result.trans) == "that-translation string", norm(result.trans)
 
     def test_source(self):
         context = dict(found=self.record,
@@ -673,17 +676,16 @@ class TestDoReplacementRegex(unittest.TestCase):
                        replaceto="xxx")
         result = search.do_replacement(context)
         assert result.source == "The xxx string", result
-        assert result.source_cmp == "the xxx string", result.source_cmp
+        assert norm(result.source) == "the xxx string", norm(result.source)
 
     def test_source_bold(self):
         self.record.source = "<b>I love source</b>"
-        self.record.source_cmp = settings.normalize(self.record.source)
         context = dict(found=self.record,
                        replacefrom="source:regex:so\\wrce",
                        replaceto="xxx")
         result = search.do_replacement(context)
         assert result.source == "<b>I love xxx</b>", result
-        assert result.source_cmp == "i love xxx", result
+        assert norm(result.source) == "i love xxx", result
 
     def test_source_not_changed(self):
         context = dict(found=self.record,
@@ -691,19 +693,16 @@ class TestDoReplacementRegex(unittest.TestCase):
                        replaceto="xxx")
         result = search.do_replacement(context)
         assert self.record.source == "The source string", self.record
-        assert self.record.source_cmp == "the source string", self.record
+        assert norm(self.record.source) == "the source string", self.record
 
     def test_source_japanese(self):
-        search.normalize = settings.make_normalizer(dict(normalize_width=True,
-                                                           normalize_case=True,
-                                                           normalize_hira=True))
         self.record.source = "本日は晴天なり"
         context = dict(found=self.record,
                        replacefrom="source:regex:晴天なり",
                        replaceto="昨夜")
         result = search.do_replacement(context)
         assert result.source == "本日は昨夜", result
-        assert result.source_cmp.endswith("昨夜"), result.source_cmp.encode("utf-8")
+        assert norm(result.source).endswith("昨夜"), norm(result.source)
 
     def test_trans(self):
         context = dict(found=self.record,
@@ -711,7 +710,7 @@ class TestDoReplacementRegex(unittest.TestCase):
                        replaceto="\\2 \\1")
         result = search.do_replacement(context)
         assert result.trans == "The string translation", result
-        assert result.trans_cmp == "the string translation", result
+        assert norm(result.trans) == "the string translation", result
 
     def test_context(self):
         context = dict(found=self.record,
@@ -737,28 +736,30 @@ class TestDoReplacementRegex(unittest.TestCase):
 
 
 class SearchTester(unittest.TestCase):
+    """2.x search page tests through the 2.x handler, for step 05."""
     def setUp(self):
-        model.Data.memories = {}
-        model.Data.users = {}
-        model.Data.log = []
+        model_2x.Data.memories = {}
+        model_2x.Data.users = {}
+        model_2x.Data.log = []
 
         self.repo = self.repotype()
 
         self.renderer = fake_cherrypy.FakeRenderer()
         repository.render = self.renderer.render
 
-        mem = model.Memory("SearchTester", "m")
+        mem = model_2x.Memory("SearchTester", "m")
         mem.id = 1
-        model.Data.memories[1] = model.TranslationMemory(model.mem2d(mem))
+        model_2x.Data.memories[1] = model_2x.TranslationMemory(model_2x.mem2d(mem))
 
     def add_record(self, source, trans, **kwds):
-        rec = model.MemoryRecord(source, trans)
-        records = list(model.Data.memories.values())[0].mem["records"]
+        rec = model_2x.MemoryRecord(source, trans)
+        records = list(model_2x.Data.memories.values())[0].mem["records"]
         key = (rec.source, rec.trans)
         records[key] = rec
         records[key].update(kwds)
         return records[key]
 
+@pytest.mark.legacy_port  # step 05: the search page (dirname)
 class TestSearchGlossaries(SearchTester):
     repotype = repository.Glossaries
 
@@ -768,549 +769,9 @@ class TestSearchGlossaries(SearchTester):
         dirname = self.renderer.context["dirname"]
         assert dirname == "glossaries", self.renderer.context
 
-class TestSearchTags(SearchTester):
+@pytest.mark.legacy_port  # step 05: the search page (template, dirname, links, no filter)
+class TestSearchMemoriesPage(SearchTester):
     repotype = repository.Memories
-
-    # source
-    def test_source_yes(self):
-        record = self.add_record("spam", "egg")
-        self.repo.search("1", "1", "source:spam")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-
-    def test_source_yes_3_words(self):
-        record = self.add_record("spam and eggs", "egg")
-        self.repo.search("1", "1", "source:spam and eggs")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-
-    def test_source_no(self):
-        record = self.add_record("spam", "egg")
-        self.repo.search("1", "1", "source:egg")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    def test_source_japanese(self):
-        record = self.add_record("日本語はよし", "英語")
-        self.repo.search("1", "1", "source:日本語はよし")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-
-
-    # trans
-    def test_trans_yes(self):
-        record = self.add_record("spam", "egg")
-        self.repo.search("1", "1", "trans:egg")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-
-    def test_trans_no(self):
-        record = self.add_record("spam", "egg")
-        self.repo.search("1", "1", "trans:spam")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    def test_trans_japanese(self):
-        record = self.add_record("日本語はよし", "はよし")
-        self.repo.search("1", "1", "trans:はよし")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-
-    # context
-    def test_context_yes(self):
-        record = self.add_record("spam", "egg", context="I heart foo baby!")
-        self.repo.search("1", "1", "context:foo")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.context == record.context, (actual, record)
-
-    def test_context_no(self):
-        record = self.add_record("spam", "egg", context="I heart bar baby!")
-        self.repo.search("1", "1", "context:spam")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    def test_context_japanese(self):
-        record = self.add_record("日本語はよし", "foo", context="はよし")
-        self.repo.search("1", "1", "context:はよし")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-
-    # created-by
-    def test_created_by_yes(self):
-        record = self.add_record("spam", "egg", created_by="I heart foo baby!")
-        self.repo.search("1", "1", "created-by:foo")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.created_by == record.created_by, (actual, record)
-
-    def test_created_by_no(self):
-        record = self.add_record("spam", "egg", created_by="I heart bar baby!")
-        self.repo.search("1", "1", "created-by:spam")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.created-by
-
-    # created-before
-    def test_created_before_yes(self):
-        record1 = self.add_record("spam", "egg", date_created=datetime.datetime(2007, 1, 1))
-        record2 = self.add_record("foo", "bar", date_created=datetime.datetime(2009, 1, 1))
-        self.repo.search("1", "1", "created-before:2008-10-1")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record1.source, (actual, record1)
-        assert actual.trans == record1.trans, (actual, record1)
-        assert actual.date_created == record1.date_created, (actual, record1)
-
-    def test_created_before_yes_slashes(self):
-        record1 = self.add_record("spam", "egg", date_created=datetime.datetime(2007, 1, 1))
-        self.repo.search("1", "1", "created-before:2008/10/1")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record1.source, (actual, record1)
-        assert actual.trans == record1.trans, (actual, record1)
-        assert actual.date_created == record1.date_created, (actual, record1)
-
-    def test_created_before_no(self):
-        self.add_record("foo", "bar", date_created=datetime.datetime(2009, 1, 1))
-        self.repo.search("1", "1", "created-before:2008-10-1")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # created-after
-    def test_created_after_yes(self):
-        record1 = self.add_record("spam", "egg", date_created=datetime.datetime(2007, 1, 1))
-        record2 = self.add_record("foo", "bar", date_created=datetime.datetime(2009, 1, 1))
-        self.repo.search("1", "1", "created-after:2008-10-1")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record2.source, (actual, record2)
-        assert actual.trans == record2.trans, (actual, record2)
-        assert actual.date_created == record2.date_created, (actual, record2)
-
-    def test_created_after_no(self):
-        self.add_record("foo", "bar", date_created=datetime.datetime(2007, 1, 1))
-        self.repo.search("1", "1", "created-after:2008-10-1")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # modified-by
-    def test_modified_by_yes(self):
-        record = self.add_record("spam", "egg", modified_by="I heart foo baby!")
-        self.repo.search("1", "1", "modified-by:foo")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.modified_by == record.modified_by, (actual, record)
-
-    def test_modified_by_no(self):
-        record = self.add_record("spam", "egg", modified_by="I heart bar baby!")
-        self.repo.search("1", "1", "modified-by:spam")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.modified-by
-
-    # modified-before
-    def test_modified_before_yes(self):
-        record1 = self.add_record("spam", "egg", last_modified=datetime.datetime(2007, 1, 1))
-        record2 = self.add_record("foo", "bar", last_modified=datetime.datetime(2009, 1, 1))
-        self.repo.search("1", "1", "modified-before:2008-10-1")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record1.source, (actual, record1)
-        assert actual.trans == record1.trans, (actual, record1)
-        assert actual.last_modified == record1.last_modified, (actual, record1)
-
-    def test_modified_before_yes_slashes(self):
-        record1 = self.add_record("spam", "egg", last_modified=datetime.datetime(2007, 1, 1))
-        self.repo.search("1", "1", "modified-before:2008/10/1")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record1.source, (actual, record1)
-        assert actual.trans == record1.trans, (actual, record1)
-        assert actual.last_modified == record1.last_modified, (actual, record1)
-
-    def test_modified_before_no(self):
-        self.add_record("foo", "bar", last_modified=datetime.datetime(2009, 1, 1))
-        self.repo.search("1", "1", "modified-before:2008-10-1")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # modified-after
-    def test_modified_after_yes(self):
-        record1 = self.add_record("spam", "egg", last_modified=datetime.datetime(2007, 1, 1))
-        record2 = self.add_record("foo", "bar", last_modified=datetime.datetime(2009, 1, 1))
-        self.repo.search("1", "1", "modified-after:2008-10-1")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record2.source, (actual, record2)
-        assert actual.trans == record2.trans, (actual, record2)
-        assert actual.last_modified == record2.last_modified, (actual, record2)
-
-    def test_modified_after_no(self):
-        self.add_record("foo", "bar", last_modified=datetime.datetime(2007, 1, 1))
-        self.repo.search("1", "1", "modified-after:2008-10-1")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # reliability
-    def test_reliability_yes(self):
-        record = self.add_record("spam", "egg", reliability=4)
-        self.repo.search("1", "1", "reliability:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.reliability == record.reliability, (actual, record)
-
-    def test_reliability_no(self):
-        record = self.add_record("spam", "egg", reliability=1)
-        self.repo.search("1", "1", "reliability:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # reliability-gt
-    def test_reliability_gt_yes(self):
-        record = self.add_record("spam", "egg", reliability=5)
-        self.repo.search("1", "1", "reliability-gt:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.reliability == record.reliability, (actual, record)
-
-    def test_reliability_gt_no(self):
-        record = self.add_record("spam", "egg", reliability=4)
-        self.repo.search("1", "1", "reliability-gt:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # reliability-gte
-    def test_reliability_gte_yes(self):
-        record = self.add_record("spam", "egg", reliability=5)
-        self.repo.search("1", "1", "reliability-gte:5")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.reliability == record.reliability, (actual, record)
-
-    def test_reliability_gte_no(self):
-        record = self.add_record("spam", "egg", reliability=3)
-        self.repo.search("1", "1", "reliability-gte:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # reliability-lt
-    def test_reliability_lt_yes(self):
-        record = self.add_record("spam", "egg", reliability=3)
-        self.repo.search("1", "1", "reliability-lt:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.reliability == record.reliability, (actual, record)
-
-    def test_reliability_lt_no(self):
-        record = self.add_record("spam", "egg", reliability=4)
-        self.repo.search("1", "1", "reliability-lt:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # reliability-lte
-    def test_reliability_lte_yes(self):
-        record = self.add_record("spam", "egg", reliability=4)
-        self.repo.search("1", "1", "reliability-lte:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.reliability == record.reliability, (actual, record)
-
-    def test_reliability_lte_no(self):
-        record = self.add_record("spam", "egg", reliability=5)
-        self.repo.search("1", "1", "reliability-lte:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # validated
-    def test_validated_true_yes(self):
-        record = self.add_record("spam", "egg", validated=True)
-        self.repo.search("1", "1", "validated:true")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.validated == record.validated, (actual, record)
-
-    def test_validated_true_no(self):
-        self.add_record("spam", "egg", validated=False)
-        self.repo.search("1", "1", "validated:true")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    def test_validated_false_yes(self):
-        record = self.add_record("spam", "egg", validated=False)
-        self.repo.search("1", "1", "validated:false")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.validated == record.validated, (actual, record)
-
-    def test_validated_false_no(self):
-        record = self.add_record("spam", "egg", validated=True)
-        self.repo.search("1", "1", "validated:false")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context["records"]
-
-    # refcount
-    def test_refcount_yes(self):
-        record = self.add_record("spam", "egg", ref_count=4)
-        self.repo.search("1", "1", "refcount:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.ref_count == record.ref_count, (actual, record)
-
-    def test_refcount_no(self):
-        record = self.add_record("spam", "egg", ref_count=1)
-        self.repo.search("1", "1", "refcount:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # refcount-gt
-    def test_refcount_gt_yes(self):
-        record = self.add_record("spam", "egg", ref_count=5)
-        self.repo.search("1", "1", "refcount-gt:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.ref_count == record.ref_count, (actual, record)
-
-    def test_refcount_gt_no(self):
-        record = self.add_record("spam", "egg", ref_count=4)
-        self.repo.search("1", "1", "refcount-gt:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # refcount-gte
-    def test_refcount_gte_yes(self):
-        record = self.add_record("spam", "egg", ref_count=5)
-        self.repo.search("1", "1", "refcount-gte:5")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.ref_count == record.ref_count, (actual, record)
-
-    def test_refcount_gte_no(self):
-        record = self.add_record("spam", "egg", ref_count=3)
-        self.repo.search("1", "1", "refcount-gte:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # refcount-lt
-    def test_refcount_lt_yes(self):
-        record = self.add_record("spam", "egg", ref_count=3)
-        self.repo.search("1", "1", "refcount-lt:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.ref_count == record.ref_count, (actual, record)
-
-    def test_refcount_lt_no(self):
-        record = self.add_record("spam", "egg", ref_count=4)
-        self.repo.search("1", "1", "refcount-lt:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    # refcount-lte
-    def test_refcount_lte_yes(self):
-        record = self.add_record("spam", "egg", ref_count=4)
-        self.repo.search("1", "1", "refcount-lte:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-        assert actual.ref_count == record.ref_count, (actual, record)
-
-    def test_refcount_lte_no(self):
-        record = self.add_record("spam", "egg", ref_count=5)
-        self.repo.search("1", "1", "refcount-lte:4")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
-
-    def test_source_and_trans(self):
-        record = self.add_record("spam", "egg")
-        fake1 = self.add_record("foo", "egg")
-        fake2 = self.add_record("spam", "bar")
-        self.repo.search("1", "1", "source:spam", queryfilters=["trans:egg"])
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
-        assert len(records) == 1, records
-        actual = records[0]
-
-        assert actual.source == record.source, (actual, record)
-        assert actual.trans == record.trans, (actual, record)
-
-
-
-class TestSearchMemories(SearchTester):
-    repotype = repository.Memories
-
-    def test_no_matches(self):
-
-        self.repo.search("1", "1", "spam", ["egg"])
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
 
     def test_dirname(self):
 
@@ -1327,13 +788,444 @@ class TestSearchMemories(SearchTester):
         assert queryfilters == expected, queryfilters
         assert isinstance(queryfilters[0], dict), queryfilters
 
+    def test_empty_string(self):
+        self.add_record("spam", "egg")
+        self.repo.search("1", "1", "")
+
+        assert self.renderer.page == "search/search.html", self.renderer.page
+        assert self.renderer.context["records"] == [], self.renderer.context
+
+class StoreSearchTester:
+    """The data side of 2.x ``Repository.search``: ``search.search_records`` on a store."""
+
+    @pytest.fixture(autouse=True)
+    def _store(self, store):
+        self.store = store
+        self.mem = store.create_memory(dict(name="SearchTester", memtype="m"))
+
+    def add_record(self, source, trans, **kwds):
+        kwds = {k: _utc(v) for k, v in kwds.items()}
+        rec, _ = self.store.upsert_record(self.mem.id, dict(source=source, trans=trans, **kwds))
+        return rec
+
+    def search(self, tofind, queryfilters=None):
+        queryfilters = search.get_queryfilters(tofind, queryfilters)
+        return search.search_records(self.store, self.mem.id, queryfilters)
+
+class TestSearchTags(StoreSearchTester):
+
+    # source
+    def test_source_yes(self):
+        record = self.add_record("spam", "egg")
+        records = self.search("source:spam")
+        assert len(records) == 1, records
+        actual = records[0]
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+
+    def test_source_yes_3_words(self):
+        record = self.add_record("spam and eggs", "egg")
+        records = self.search("source:spam and eggs")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+
+    def test_source_no(self):
+        record = self.add_record("spam", "egg")
+        records = self.search("source:egg")
+        assert records == [], records
+
+    def test_source_japanese(self):
+        record = self.add_record("日本語はよし", "英語")
+        records = self.search("source:日本語はよし")
+        assert len(records) == 1, records
+        actual = records[0]
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+
+
+    # trans
+    def test_trans_yes(self):
+        record = self.add_record("spam", "egg")
+        records = self.search("trans:egg")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+
+    def test_trans_no(self):
+        record = self.add_record("spam", "egg")
+        records = self.search("trans:spam")
+        assert records == [], records
+
+    def test_trans_japanese(self):
+        record = self.add_record("日本語はよし", "はよし")
+        records = self.search("trans:はよし")
+        assert len(records) == 1, records
+        actual = records[0]
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+
+    # context
+    def test_context_yes(self):
+        record = self.add_record("spam", "egg", context="I heart foo baby!")
+        records = self.search("context:foo")
+        assert len(records) == 1, records
+        actual = records[0]
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.context == record.context, (actual, record)
+
+    def test_context_no(self):
+        record = self.add_record("spam", "egg", context="I heart bar baby!")
+        records = self.search("context:spam")
+        assert records == [], records
+
+    def test_context_japanese(self):
+        record = self.add_record("日本語はよし", "foo", context="はよし")
+        records = self.search("context:はよし")
+        assert len(records) == 1, records
+        actual = records[0]
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+
+    # created-by
+    def test_created_by_yes(self):
+        record = self.add_record("spam", "egg", created_by="I heart foo baby!")
+        records = self.search("created-by:foo")
+        assert len(records) == 1, records
+        actual = records[0]
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.created_by == record.created_by, (actual, record)
+
+    def test_created_by_no(self):
+        record = self.add_record("spam", "egg", created_by="I heart bar baby!")
+        records = self.search("created-by:spam")
+        assert records == [], records
+
+    # created-before
+    def test_created_before_yes(self):
+        record1 = self.add_record("spam", "egg", date_created=datetime.datetime(2007, 1, 1))
+        record2 = self.add_record("foo", "bar", date_created=datetime.datetime(2009, 1, 1))
+        records = self.search("created-before:2008-10-1")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record1.source, (actual, record1)
+        assert actual.trans == record1.trans, (actual, record1)
+        assert actual.date_created == record1.date_created, (actual, record1)
+
+    def test_created_before_yes_slashes(self):
+        record1 = self.add_record("spam", "egg", date_created=datetime.datetime(2007, 1, 1))
+        records = self.search("created-before:2008/10/1")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record1.source, (actual, record1)
+        assert actual.trans == record1.trans, (actual, record1)
+        assert actual.date_created == record1.date_created, (actual, record1)
+
+    def test_created_before_no(self):
+        self.add_record("foo", "bar", date_created=datetime.datetime(2009, 1, 1))
+        records = self.search("created-before:2008-10-1")
+        assert records == [], records
+
+    # created-after
+    def test_created_after_yes(self):
+        record1 = self.add_record("spam", "egg", date_created=datetime.datetime(2007, 1, 1))
+        record2 = self.add_record("foo", "bar", date_created=datetime.datetime(2009, 1, 1))
+        records = self.search("created-after:2008-10-1")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record2.source, (actual, record2)
+        assert actual.trans == record2.trans, (actual, record2)
+        assert actual.date_created == record2.date_created, (actual, record2)
+
+    def test_created_after_no(self):
+        self.add_record("foo", "bar", date_created=datetime.datetime(2007, 1, 1))
+        records = self.search("created-after:2008-10-1")
+        assert records == [], records
+
+    # modified-by
+    def test_modified_by_yes(self):
+        record = self.add_record("spam", "egg", modified_by="I heart foo baby!")
+        records = self.search("modified-by:foo")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.modified_by == record.modified_by, (actual, record)
+
+    def test_modified_by_no(self):
+        record = self.add_record("spam", "egg", modified_by="I heart bar baby!")
+        records = self.search("modified-by:spam")
+        assert records == [], records
+
+    # modified-before
+    def test_modified_before_yes(self):
+        record1 = self.add_record("spam", "egg", last_modified=datetime.datetime(2007, 1, 1))
+        record2 = self.add_record("foo", "bar", last_modified=datetime.datetime(2009, 1, 1))
+        records = self.search("modified-before:2008-10-1")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record1.source, (actual, record1)
+        assert actual.trans == record1.trans, (actual, record1)
+        assert actual.last_modified == record1.last_modified, (actual, record1)
+
+    def test_modified_before_yes_slashes(self):
+        record1 = self.add_record("spam", "egg", last_modified=datetime.datetime(2007, 1, 1))
+        records = self.search("modified-before:2008/10/1")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record1.source, (actual, record1)
+        assert actual.trans == record1.trans, (actual, record1)
+        assert actual.last_modified == record1.last_modified, (actual, record1)
+
+    def test_modified_before_no(self):
+        self.add_record("foo", "bar", last_modified=datetime.datetime(2009, 1, 1))
+        records = self.search("modified-before:2008-10-1")
+        assert records == [], records
+
+    # modified-after
+    def test_modified_after_yes(self):
+        record1 = self.add_record("spam", "egg", last_modified=datetime.datetime(2007, 1, 1))
+        record2 = self.add_record("foo", "bar", last_modified=datetime.datetime(2009, 1, 1))
+        records = self.search("modified-after:2008-10-1")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record2.source, (actual, record2)
+        assert actual.trans == record2.trans, (actual, record2)
+        assert actual.last_modified == record2.last_modified, (actual, record2)
+
+    def test_modified_after_no(self):
+        self.add_record("foo", "bar", last_modified=datetime.datetime(2007, 1, 1))
+        records = self.search("modified-after:2008-10-1")
+        assert records == [], records
+
+    # reliability
+    def test_reliability_yes(self):
+        record = self.add_record("spam", "egg", reliability=4)
+        records = self.search("reliability:4")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.reliability == record.reliability, (actual, record)
+
+    def test_reliability_no(self):
+        record = self.add_record("spam", "egg", reliability=1)
+        records = self.search("reliability:4")
+        assert records == [], records
+
+    # reliability-gt
+    def test_reliability_gt_yes(self):
+        record = self.add_record("spam", "egg", reliability=5)
+        records = self.search("reliability-gt:4")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.reliability == record.reliability, (actual, record)
+
+    def test_reliability_gt_no(self):
+        record = self.add_record("spam", "egg", reliability=4)
+        records = self.search("reliability-gt:4")
+        assert records == [], records
+
+    # reliability-gte
+    def test_reliability_gte_yes(self):
+        record = self.add_record("spam", "egg", reliability=5)
+        records = self.search("reliability-gte:5")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.reliability == record.reliability, (actual, record)
+
+    def test_reliability_gte_no(self):
+        record = self.add_record("spam", "egg", reliability=3)
+        records = self.search("reliability-gte:4")
+        assert records == [], records
+
+    # reliability-lt
+    def test_reliability_lt_yes(self):
+        record = self.add_record("spam", "egg", reliability=3)
+        records = self.search("reliability-lt:4")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.reliability == record.reliability, (actual, record)
+
+    def test_reliability_lt_no(self):
+        record = self.add_record("spam", "egg", reliability=4)
+        records = self.search("reliability-lt:4")
+        assert records == [], records
+
+    # reliability-lte
+    def test_reliability_lte_yes(self):
+        record = self.add_record("spam", "egg", reliability=4)
+        records = self.search("reliability-lte:4")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.reliability == record.reliability, (actual, record)
+
+    def test_reliability_lte_no(self):
+        record = self.add_record("spam", "egg", reliability=5)
+        records = self.search("reliability-lte:4")
+        assert records == [], records
+
+    # validated
+    def test_validated_true_yes(self):
+        record = self.add_record("spam", "egg", validated=True)
+        records = self.search("validated:true")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.validated == record.validated, (actual, record)
+
+    def test_validated_true_no(self):
+        self.add_record("spam", "egg", validated=False)
+        records = self.search("validated:true")
+        assert records == [], records
+
+    def test_validated_false_yes(self):
+        record = self.add_record("spam", "egg", validated=False)
+        records = self.search("validated:false")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.validated == record.validated, (actual, record)
+
+    def test_validated_false_no(self):
+        record = self.add_record("spam", "egg", validated=True)
+        records = self.search("validated:false")
+        assert records == [], records
+
+    # refcount
+    def test_refcount_yes(self):
+        record = self.add_record("spam", "egg", ref_count=4)
+        records = self.search("refcount:4")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.ref_count == record.ref_count, (actual, record)
+
+    def test_refcount_no(self):
+        record = self.add_record("spam", "egg", ref_count=1)
+        records = self.search("refcount:4")
+        assert records == [], records
+
+    # refcount-gt
+    def test_refcount_gt_yes(self):
+        record = self.add_record("spam", "egg", ref_count=5)
+        records = self.search("refcount-gt:4")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.ref_count == record.ref_count, (actual, record)
+
+    def test_refcount_gt_no(self):
+        record = self.add_record("spam", "egg", ref_count=4)
+        records = self.search("refcount-gt:4")
+        assert records == [], records
+
+    # refcount-gte
+    def test_refcount_gte_yes(self):
+        record = self.add_record("spam", "egg", ref_count=5)
+        records = self.search("refcount-gte:5")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.ref_count == record.ref_count, (actual, record)
+
+    def test_refcount_gte_no(self):
+        record = self.add_record("spam", "egg", ref_count=3)
+        records = self.search("refcount-gte:4")
+        assert records == [], records
+
+    # refcount-lt
+    def test_refcount_lt_yes(self):
+        record = self.add_record("spam", "egg", ref_count=3)
+        records = self.search("refcount-lt:4")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.ref_count == record.ref_count, (actual, record)
+
+    def test_refcount_lt_no(self):
+        record = self.add_record("spam", "egg", ref_count=4)
+        records = self.search("refcount-lt:4")
+        assert records == [], records
+
+    # refcount-lte
+    def test_refcount_lte_yes(self):
+        record = self.add_record("spam", "egg", ref_count=4)
+        records = self.search("refcount-lte:4")
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+        assert actual.ref_count == record.ref_count, (actual, record)
+
+    def test_refcount_lte_no(self):
+        record = self.add_record("spam", "egg", ref_count=5)
+        records = self.search("refcount-lte:4")
+        assert records == [], records
+
+    def test_source_and_trans(self):
+        record = self.add_record("spam", "egg")
+        fake1 = self.add_record("foo", "egg")
+        fake2 = self.add_record("spam", "bar")
+        records = self.search("source:spam", queryfilters=["trans:egg"])
+        assert len(records) == 1, records
+        actual = records[0]
+
+        assert actual.source == record.source, (actual, record)
+        assert actual.trans == record.trans, (actual, record)
+
+
+
+class TestSearchMemories(StoreSearchTester):
+
+    def test_no_matches(self):
+
+        records = self.search("spam", ["egg"])
+        assert records == [], records
+
     def test_1_match_string_qf(self):
         record = self.add_record("spam", "egg")
 
-        self.repo.search("1", "1", "spam", ["egg"])
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
+        records = self.search("spam", ["egg"])
         assert len(records) == 1, records
         actual = records[0]
         assert actual.source == record.source, (actual, record)
@@ -1342,10 +1234,7 @@ class TestSearchMemories(SearchTester):
     def test_one_match_list_queryfilter(self):
         record = self.add_record("spam foo", "egg")
 
-        self.repo.search("1", "1", "spam", "foo egg".split())
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
+        records = self.search("spam", "foo egg".split())
         assert len(records) == 1, records
         actual = records[0]
         assert actual.source == record.source, (actual, record)
@@ -1354,10 +1243,7 @@ class TestSearchMemories(SearchTester):
     def test_match_both(self):
         record = self.add_record("spam", "egg")
 
-        self.repo.search("1", "1", "spam", ["egg"])
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
+        records = self.search("spam", ["egg"])
         assert len(records) == 1, records
         actual = records[0]
         assert actual.source == record.source, (actual, record)
@@ -1366,10 +1252,7 @@ class TestSearchMemories(SearchTester):
     def test_match_no_queryfilter(self):
         record = self.add_record("spam", "egg")
 
-        self.repo.search("1", "1", "spam")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
+        records = self.search("spam")
         assert len(records) == 1, records
         actual = records[0]
         assert actual.source == record.source, (actual, record)
@@ -1378,10 +1261,7 @@ class TestSearchMemories(SearchTester):
     def test_match_japanese_no_queryfilter(self):
         record = self.add_record("日本語", "英語")
 
-        self.repo.search("1", "1", "日本語")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
+        records = self.search("日本語")
         assert len(records) == 1, records
         actual = records[0]
         assert actual.source == record.source, (actual, record)
@@ -1390,10 +1270,7 @@ class TestSearchMemories(SearchTester):
     def test_match_japanese(self):
         record = self.add_record("日本語", "英語")
 
-        self.repo.search("1", "1", "日本語", ["英語"])
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
+        records = self.search("日本語", ["英語"])
         assert len(records) == 1, records
         actual = records[0]
         assert actual.source == record.source, (actual, record)
@@ -1402,21 +1279,11 @@ class TestSearchMemories(SearchTester):
     def test_match_japanese_with_hiragana(self):
         record = self.add_record("日本語はよし", "英語")
 
-        self.repo.search("1", "1", "日本語はよし", ["英語"])
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        records = self.renderer.context["records"]
+        records = self.search("日本語はよし", ["英語"])
         assert len(records) == 1, records
         actual = records[0]
         assert actual.source == record.source, (actual, record)
         assert actual.trans == record.trans, (actual, record)
-
-    def test_empty_string(self):
-        self.add_record("spam", "egg")
-        self.repo.search("1", "1", "")
-
-        assert self.renderer.page == "search/search.html", self.renderer.page
-        assert self.renderer.context["records"] == [], self.renderer.context
 
 class TestSmoothQueryfilters(unittest.TestCase):
     def test_string(self):
@@ -1431,10 +1298,7 @@ class TestSmoothQueryfilters(unittest.TestCase):
 
 class TestRefineQuery(unittest.TestCase):
     def setUp(self):
-        self.records = [model.MemoryRecord(source="spam",
-                        trans="foo",
-                        source_cmp="spam",
-                        trans_cmp="foo",
+        self.records = [make_record("spam", "foo",
                         context="xxx",
                         reliability=0,
                         validated=True,
@@ -1442,10 +1306,7 @@ class TestRefineQuery(unittest.TestCase):
                         modified_by="Santa Klaus",
                         ref_count=0),
 
-                        model.MemoryRecord(source="egg",
-                        trans="bar",
-                        source_cmp="egg",
-                        trans_cmp="bar",
+                        make_record("egg", "bar",
                         context="yyy",
                         reliability=5,
                         validated=False,
@@ -1454,61 +1315,61 @@ class TestRefineQuery(unittest.TestCase):
                         ref_count=5)]
 
     def test_source_spam(self):
-        records = list(repository.refine_query(self.records, "source:spam"))
+        records = list(search.refine_query(self.records, "source:spam"))
         assert len(records) == 1, records
         assert records[0].source == "spam", records
 
     def test_source_asterisk(self):
-        records = list(repository.refine_query(self.records, "source:*"))
+        records = list(search.refine_query(self.records, "source:*"))
         assert len(records) == 2, records
         assert records[0].source == "spam", records
         assert records[1].source == "egg", records
 
     def test_reliability_5(self):
-        records = list(repository.refine_query(self.records, "reliability:5"))
+        records = list(search.refine_query(self.records, "reliability:5"))
         assert len(records) == 1, records
         assert records[0].source == "egg", records
 
     def test_trans_spam(self):
-        records = list(repository.refine_query(self.records, "trans:foo"))
+        records = list(search.refine_query(self.records, "trans:foo"))
         assert len(records) == 1, records
         assert records[0].trans == "foo", records
 
     def test_trans_asterisk(self):
-        records = list(repository.refine_query(self.records, "trans:*"))
+        records = list(search.refine_query(self.records, "trans:*"))
         assert len(records) == 2, records
         assert records[0].trans == "foo", records
         assert records[1].trans == "bar", records
 
     def test_context_spam(self):
-        records = list(repository.refine_query(self.records, "context:xxx"))
+        records = list(search.refine_query(self.records, "context:xxx"))
         assert len(records) == 1, records
         assert records[0].context == "xxx", records
 
     def test_context_asterisk(self):
-        records = list(repository.refine_query(self.records, "context:*"))
+        records = list(search.refine_query(self.records, "context:*"))
         assert len(records) == 2, records
         assert records[0].context == "xxx", records
         assert records[1].context == "yyy", records
 
     def test_created_by_spam(self):
-        records = list(repository.refine_query(self.records, "created-by:Ryan"))
+        records = list(search.refine_query(self.records, "created-by:Ryan"))
         assert len(records) == 1, records
         assert records[0].created_by == "Ryan Ginstrom", records
 
     def test_created_by_asterisk(self):
-        records = list(repository.refine_query(self.records, "created-by:*"))
+        records = list(search.refine_query(self.records, "created-by:*"))
         assert len(records) == 2, records
         assert records[0].created_by == "Ryan Ginstrom", records
         assert records[1].created_by == "Ted Bundy", records
 
     def test_modified_by_spam(self):
-        records = list(repository.refine_query(self.records, "modified-by:Santa"))
+        records = list(search.refine_query(self.records, "modified-by:Santa"))
         assert len(records) == 1, records
         assert records[0].modified_by == "Santa Klaus", records
 
     def test_modified_by_asterisk(self):
-        records = list(repository.refine_query(self.records, "modified-by:*"))
+        records = list(search.refine_query(self.records, "modified-by:*"))
         assert len(records) == 2, records
         assert records[0].modified_by == "Santa Klaus", records
         assert records[1].modified_by == "Easter Bunny", records
@@ -1516,10 +1377,7 @@ class TestRefineQuery(unittest.TestCase):
 
 class TestRefineQueryRegex(unittest.TestCase):
     def setUp(self):
-        self.records = [model.MemoryRecord(source="spam is cool",
-                        trans="<b>Food <i>gets</i> eaten</b>",
-                        source_cmp="spam is cool",
-                        trans_cmp="food gets eaten",
+        self.records = [make_record("spam is cool", "<b>Food <i>gets</i> eaten</b>",
                         context="xxx",
                         reliability=0,
                         validated=True,
@@ -1527,10 +1385,7 @@ class TestRefineQueryRegex(unittest.TestCase):
                         modified_by="Santa Klaus",
                         ref_count=0),
 
-                        model.MemoryRecord(source="egg follows bacon",
-                        trans="bars precede spam",
-                        source_cmp="egg follows bacon",
-                        trans_cmp="bars precede cars",
+                        make_record("egg follows bacon", "bars precede spam",
                         context="yyy",
                         reliability=5,
                         validated=False,
@@ -1539,33 +1394,33 @@ class TestRefineQueryRegex(unittest.TestCase):
                         ref_count=5)]
 
     def test_general_spam(self):
-        records = list(repository.refine_query(self.records, "regex:sp\\wm"))
+        records = list(search.refine_query(self.records, "regex:sp\\wm"))
         assert records == self.records, (records, self.records)
 
     def test_source_spam(self):
-        records = list(repository.refine_query(self.records, "source:regex:sp\\wm"))
+        records = list(search.refine_query(self.records, "source:regex:sp\\wm"))
         assert len(records) == 1, records
         assert records[0].source == "spam is cool", records
 
     def test_trans_food(self):
-        records = list(repository.refine_query(self.records, "trans:regex:Foo\\w gets"))
+        records = list(search.refine_query(self.records, "trans:regex:Foo\\w gets"))
         assert len(records) == 1, records
         assert records[0].trans == "<b>Food <i>gets</i> eaten</b>", records
 
     def test_context_spam(self):
-        records = list(repository.refine_query(self.records, "context:regex:xxx"))
+        records = list(search.refine_query(self.records, "context:regex:xxx"))
         assert len(records) == 1, records
         assert records[0].context == "xxx", records
 
 
     def test_created_by_spam(self):
-        records = list(repository.refine_query(self.records, "created-by:regex:Ryan"))
+        records = list(search.refine_query(self.records, "created-by:regex:Ryan"))
         assert len(records) == 1, records
         assert records[0].created_by == "Ryan Ginstrom", records
 
 
     def test_modified_by_spam(self):
-        records = list(repository.refine_query(self.records, "modified-by:regex:Santa"))
+        records = list(search.refine_query(self.records, "modified-by:regex:Santa"))
         assert len(records) == 1, records
         assert records[0].modified_by == "Santa Klaus", records
 
@@ -1573,63 +1428,57 @@ class TestRefineQueryRegex(unittest.TestCase):
 
 class TestRefineReplaceFrom(unittest.TestCase):
     def setUp(self):
-        self.records = [model.MemoryRecord(source=source,
-                        trans=trans,
-                        source_cmp=source,
-                        trans_cmp=trans)
+        self.records = [make_record(source, trans)
                    for source, trans in zip("spam egg".split(), "foo bar".split())]
 
     def test_xxx(self):
-        self.records = [model.MemoryRecord(source=source,
-                        trans=trans,
-                        source_cmp=source,
-                        trans_cmp=trans)
+        self.records = [make_record(source, trans)
                    for source, trans in zip("xxx xxx".split(), "yyy zzz".split())]
 
-        records = list(repository.refine_replacefrom(self.records, "xxx"))
+        records = list(search.refine_replacefrom(self.records, "xxx"))
         assert len(records) == 2, records
 
     def test_created(self):
-        records = list(repository.refine_replacefrom(self.records, "created:foo"))
+        records = list(search.refine_replacefrom(self.records, "created:foo"))
         assert records == self.records, (records, self.records)
 
     def test_reliability(self):
-        records = list(repository.refine_replacefrom(self.records, "reliability:foo"))
+        records = list(search.refine_replacefrom(self.records, "reliability:foo"))
         assert records == self.records, (records, self.records)
 
     def test_validated(self):
-        records = list(repository.refine_replacefrom(self.records, "validated:foo"))
+        records = list(search.refine_replacefrom(self.records, "validated:foo"))
         assert records == self.records, (records, self.records)
 
     def test_refcount(self):
-        records = list(repository.refine_replacefrom(self.records, "refcount:foo"))
+        records = list(search.refine_replacefrom(self.records, "refcount:foo"))
         assert records == self.records, (records, self.records)
 
     def test_modified(self):
-        records = list(repository.refine_replacefrom(self.records, "modified:foo"))
+        records = list(search.refine_replacefrom(self.records, "modified:foo"))
         assert records == self.records, (records, self.records)
 
     def test_source(self):
-        records = list(repository.refine_replacefrom(self.records, "source:spam"))
+        records = list(search.refine_replacefrom(self.records, "source:spam"))
         len(records) == 1, records
         record = records[0]
         assert record.source == "spam", record
 
     def test_source_asterisk(self):
-        records = list(repository.refine_replacefrom(self.records, "source:*"))
+        records = list(search.refine_replacefrom(self.records, "source:*"))
         assert len(records) == 2, records
         rec1, rec2 = records
         assert rec1.source == "spam", rec1
         assert rec2.source == "egg", rec2
 
     def test_trans(self):
-        records = list(repository.refine_replacefrom(self.records, "trans:bar"))
+        records = list(search.refine_replacefrom(self.records, "trans:bar"))
         len(records) == 1, records
         record = records[0]
         assert record.trans == "bar", record
 
     def test_trans(self):
-        records = list(repository.refine_replacefrom(self.records, "trans:*"))
+        records = list(search.refine_replacefrom(self.records, "trans:*"))
         assert len(records) == 2, records
         rec1, rec2 = records
         assert rec1.source == "spam", rec1
