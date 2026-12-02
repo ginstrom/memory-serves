@@ -2,13 +2,14 @@
 backdoor, exit, login hashing and privilege checks. All through ``app_client``."""
 
 import hashlib
+import html
 import json
 import re
 from pathlib import Path
 
 import pytest
 
-from memoryserves import auth
+from memoryserves import auth, presentation
 from tests.conftest import CSRF_FIELD
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "src" / "memoryserves" / "templates"
@@ -359,3 +360,81 @@ def test_logout_needs_token(app_client, admin):
     assert "Log Out" in app_client.get("/").text
     app_client.logout()
     assert "Log In" in app_client.get("/").text
+
+
+# ---------------------------------------------------------------------------- review round 1
+
+
+def visible(markup) -> str:
+    """The text a browser shows for ``rich`` output (tags removed, entities decoded)."""
+    return html.unescape(re.sub(r"<[^>]*>", "", str(markup)))
+
+
+@pytest.mark.parametrize("text", ["AT&T rocks", "R&D, Q&A.", "a&b", "x & y", "&lt;b&gt;", "&amp;", "&#9733; &#x2605;"])
+def test_rich_keeps_ampersands_and_entities(text):
+    """Plain ``&`` stays ``&``; an entity shows as the character it names (``&lt;b&gt;`` as the
+    literal text ``<b>``, never a tag)."""
+    out = str(presentation.rich(text))
+    assert visible(out) == html.unescape(text)
+    assert "<b>" not in out
+
+
+def test_rich_ampersand_on_the_record_page(app_client, store, memory):
+    record = add_record(store, memory, source="AT&T rocks", trans="R&D, Q&A.")
+    body = app_client.get(f"/records/view/{memory.id}/{record.id}").text
+    assert "AT&amp;T rocks" in body
+    assert "R&amp;D, Q&amp;A." in body
+    assert "AT&T;" not in body and "R&D;" not in body
+
+
+@pytest.mark.parametrize("href", ["//evil.example/", "/users/logout", "logout", "#top", "javascript:x()",
+                                  "data:text/html,x", "http:/relative"])
+def test_rich_link_must_be_absolute(href):
+    out = str(presentation.rich(f'<a href="{href}">x</a>'))
+    assert "href" not in out
+    assert visible(out) == "x"
+
+
+@pytest.mark.parametrize("href", ["http://example.com/a", "https://example.com/", "mailto:a@example.com"])
+def test_rich_absolute_link_is_kept(href):
+    assert f'href="{href}"' in str(presentation.rich(f'<a href="{href}">x</a>'))
+
+
+@pytest.mark.parametrize("style", ["background:url(http://evil/t.png)", "color:red;background-image:url(//evil/t.png)",
+                                   "background:URL(http://evil/t.png)", r"background:u\72l(http://evil/t.png)",
+                                   "background:image-set('http://evil/t.png' 1x)"])
+def test_rich_style_cannot_fetch(style):
+    out = str(presentation.rich(f'<span style="{style}">x</span>'))
+    assert "evil" not in out
+    assert visible(out) == "x"
+
+
+def test_rich_style_colours_are_kept():
+    out = str(presentation.rich('<span style="color:red;background:yellow">x</span>'))
+    assert "color:red" in out.replace(" ", "")
+    assert "background:yellow" in out.replace(" ", "")
+
+
+def test_csrf_token_in_query_string_is_refused(app_client, store, admin):
+    """The token is read from the request body only: a query-string token can leak via logs or
+    the Referer header."""
+    app_client.login("admin", PASSWORD)
+    store.add_log("info", "kept")
+    response = app_client.post(f"/log/clear?csrf_token={app_client.token()}", {})
+    assert response.status == 403
+    assert "kept" in [e.message for e in store.list_log()]
+
+
+@pytest.mark.parametrize("name, password", [("old", PASSWORD), ("old", "wrong"), ("admin", "wrong"), ("nobody", "x")])
+def test_every_login_path_does_scrypt_work(app_client, store, admin, monkeypatch, name, password):
+    store.create_user("old", "user", "md5$" + hashlib.md5(PASSWORD.encode("utf-8")).hexdigest())
+    checked = []
+    real_verify = auth.verify_password
+
+    def spy(pw, stored):
+        checked.append(stored)
+        return real_verify(pw, stored)
+
+    monkeypatch.setattr(auth, "verify_password", spy)
+    app_client.submit("/users/submitlogin", {"name": name, "password": password, "next": "/"})
+    assert any(s.startswith("scrypt$") for s in checked), checked

@@ -13,10 +13,12 @@ markup on a page are:
 """
 
 import html
+import re
 import tempfile
 from collections.abc import Iterable, Mapping
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import nh3
 from mako.lookup import TemplateLookup
@@ -32,12 +34,41 @@ TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 RICH_TAGS = frozenset({"b", "i", "u", "sub", "sup", "br", "span", "font", "p", "a"})
 RICH_ATTRIBUTES = {"span": {"style"}, "font": {"color", "face", "size"}, "a": {"href"}}
 # CSS properties kept in a span's style (Felix writes "background:"); anything else, such as
-# position or display, is dropped so record text can't overlay the page.
+# position or display, is dropped so record text can't overlay the page. A style that calls any
+# CSS function other than a colour function (``url(``, ``image-set(``...) or uses a CSS escape is
+# dropped whole, so viewing a record never fetches anything.
 RICH_STYLE_PROPERTIES = frozenset({
     "background", "background-color", "color", "font-family", "font-size", "font-style",
     "font-weight", "text-decoration", "vertical-align",
 })  # fmt: skip
 RICH_URL_SCHEMES = frozenset({"http", "https", "mailto"})
+_CSS_FUNCTION = re.compile(r"([\w-]*)\s*\(")
+_COLOUR_FUNCTIONS = frozenset({"rgb", "rgba", "hsl", "hsla"})
+
+
+def _is_absolute_url(value: str) -> bool:
+    """Only absolute ``http(s)://host`` and ``mailto:`` links: relative and protocol-relative
+    links would point into this site (``/users/logout``) or at a host chosen by the record."""
+    value = value.strip()
+    parts = urlsplit(value)
+    scheme = parts.scheme.lower()
+    if scheme in ("http", "https"):
+        return bool(parts.netloc) and value[len(scheme):].startswith("://")
+    return scheme == "mailto" and bool(parts.path)
+
+
+def _style_is_inert(value: str) -> bool:
+    if "\\" in value or "/*" in value:
+        return False
+    return all(m.group(1).lower() in _COLOUR_FUNCTIONS for m in _CSS_FUNCTION.finditer(value))
+
+
+def _attribute_filter(element: str, attribute: str, value: str) -> str | None:
+    if element == "a" and attribute == "href":
+        return value if _is_absolute_url(value) else None
+    if attribute == "style":
+        return value if _style_is_inert(value) else None
+    return value
 
 
 class _TagEscaper(HTMLParser):
@@ -45,7 +76,7 @@ class _TagEscaper(HTMLParser):
     shows as text (``<script>`` reads ``&lt;script&gt;``) instead of vanishing."""
 
     def __init__(self):
-        super().__init__(convert_charrefs=False)
+        super().__init__(convert_charrefs=True)  # data arrives decoded and is re-escaped
         self.out: list[str] = []
 
     def handle_starttag(self, tag, attrs):
@@ -60,12 +91,6 @@ class _TagEscaper(HTMLParser):
 
     def handle_data(self, data):
         self.out.append(html.escape(data, quote=False))
-
-    def handle_entityref(self, name):
-        self.out.append(f"&{name};")
-
-    def handle_charref(self, name):
-        self.out.append(f"&#{name};")
 
     def handle_comment(self, data):
         self.out.append(html.escape(f"<!--{data}-->", quote=False))
@@ -98,6 +123,7 @@ def rich(text) -> Markup:
         attributes={tag: set(attrs) for tag, attrs in RICH_ATTRIBUTES.items()},
         filter_style_properties=set(RICH_STYLE_PROPERTIES),
         url_schemes=set(RICH_URL_SCHEMES),
+        attribute_filter=_attribute_filter,
     )
     return Markup(cleaned)
 

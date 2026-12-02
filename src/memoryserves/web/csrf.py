@@ -49,7 +49,11 @@ def check(render_error=None) -> None:
     request = cherrypy.serving.request
     if request.method in SAFE_METHODS:
         return
-    sent = request.params.pop(FIELD, None)
+    # The token counts only in the request body: a query-string token leaks through logs,
+    # history and the Referer header.
+    request.params.pop(FIELD, None)
+    body = getattr(request, "body", None)
+    sent = body.params.get(FIELD) if body is not None and body.params else None
     if isinstance(sent, list):  # the field sent twice
         sent = None
     if is_valid(sent):

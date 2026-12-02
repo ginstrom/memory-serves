@@ -264,8 +264,13 @@ class Users:
         require_post()
         next_url = ctx.safe_next(next)
         user = self.store.get_user_by_name(name) if name else None
-        # Unknown names are checked against a dummy hash, so they take as long as wrong passwords.
-        ok, needs_rehash = auth.verify_password(password, user.password_hash if user else dummy_hash())
+        stored = user.password_hash if user else None
+        # Every path does one scrypt check, so timing doesn't tell an unknown name or a fast
+        # imported ``md5$`` hash from a current one: unknown names and non-scrypt hashes are
+        # also checked against a dummy scrypt hash.
+        if stored is None or not stored.startswith("scrypt$"):
+            auth.verify_password(password, dummy_hash())
+        ok, needs_rehash = auth.verify_password(password, stored) if stored else (False, False)
         if user is None or not ok:
             ctx.feedback_error(LOGIN_FAILED)
             raise cherrypy.HTTPRedirect(ctx.login_url(next_url), 303)
