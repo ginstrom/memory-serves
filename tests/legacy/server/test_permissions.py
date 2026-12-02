@@ -1,6 +1,12 @@
 #!/usr/bin/env python
+"""
+2.x permission tests. ``TestGetUserRole`` and ``TestUserHasPriv`` were ported in step 04 to
+``memoryserves.auth`` (``TokenStore``, ``role_for``, ``has_priv``). ``TestRequiresPriv`` checks
+the 2.x pickle-API handlers' privilege decorator; the v1 API is step 07's.
+"""
 
 import unittest
+from memoryserves import auth
 from memoryserves_2x import api
 from memoryserves_2x import settings
 from memoryserves_2x import permissions
@@ -8,35 +14,35 @@ from memoryserves_2x import model
 from ..compat import raises
 import pytest
 
-pytestmark = pytest.mark.legacy_port
 
-class TestGetUserRole(unittest.TestCase):
-    def test_None(self):
+class TestGetUserRole:
+    def test_None(self, store):
         token = "foo"
-        role = permissions.get_user_role(token)
+        role = auth.role_for(auth.TokenStore(store).lookup(token))
         assert role == "anon", role
 
-    def test_admin(self):
-        user = dict(username="Joe", role="admin", token="foo")
-        token = api.make_token()
-        model.Data.logins[token] = user
-        role = permissions.get_user_role(token)
+    def test_admin(self, store):
+        user = store.create_user("Joe", "admin", auth.hash_password("secret"))
+        tokens = auth.TokenStore(store)
+        token = tokens.issue(user)
+        role = auth.role_for(tokens.lookup(token))
         assert role == "admin", role
 
 class TestUserHasPriv(unittest.TestCase):
     def test_False(self):
         prefs = dict(anon=dict(tm_create=False))
-        assert not permissions.user_has_priv("anon", "tm_create", prefs)
+        assert not auth.has_priv("anon", "tm_create", prefs)
     def test_True(self):
         prefs = dict(anon=dict(tm_create=True))
-        assert permissions.user_has_priv("anon", "tm_create", prefs)
+        assert auth.has_priv("anon", "tm_create", prefs)
     def test_False_anon(self):
         prefs = dict(anon=dict(tm_create=False), admin=dict(tm_create=True))
-        assert not permissions.user_has_priv("anon", "tm_create", prefs)
+        assert not auth.has_priv("anon", "tm_create", prefs)
     def test_True_admin(self):
         prefs = dict(anon=dict(tm_create=False), admin=dict(tm_create=True))
-        assert permissions.user_has_priv("admin", "tm_create", prefs)
+        assert auth.has_priv("admin", "tm_create", prefs)
 
+@pytest.mark.legacy_port  # step 07: privilege checks in the API handlers
 class TestRequiresPriv(unittest.TestCase):
     def setUp(self):
         self.old_privs = settings.Settings.PREFERENCES

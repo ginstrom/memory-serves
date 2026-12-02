@@ -16,7 +16,7 @@ from memoryserves_2x import loc
 from ..usertests import UserTestsDb
 import pytest
 
-pytestmark = pytest.mark.legacy_port
+pytestmark = pytest.mark.legacy_port  # step 05: web UI user, login and permission pages (auth checks ported in step 04, tests/test_auth.py)
 
 def disable_anon_privs():
     privs = settings.get_privs()

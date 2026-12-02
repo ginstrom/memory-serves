@@ -8,7 +8,7 @@ from unittest import mock
 from memoryserves_2x import ClearUsers
 import pytest
 
-pytestmark = pytest.mark.legacy_port
+pytestmark = pytest.mark.legacy_port  # step 05: ClearUsers (Win32 message boxes) becomes the CLI reset-admin
 
 
 def test_message_box():

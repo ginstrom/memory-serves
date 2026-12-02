@@ -6,9 +6,9 @@ Record cmp values (``source_cmp``/``trans_cmp``) are no longer record attributes
 match cache holds them, so the cmp tests read ``store.match_entries``.
 
 Tests for behaviour later steps port are kept as written for 2.x and marked ``legacy_port``:
-step 04 (users and password hashes) and step 06 (2.x date strings, the SQLAlchemy ``legacy``
-classes and the pickle repair helpers in ``dataloader``). Deleted tests are listed in the step 03
-execution record.
+step 06 (2.x date strings, the SQLAlchemy ``legacy`` classes and the pickle repair helpers in
+``dataloader``). Deleted tests are listed in the step 03 execution record. ``TestUser`` (users
+and password hashes) was ported in step 04 to the store and ``memoryserves.auth``.
 """
 
 import datetime
@@ -18,7 +18,7 @@ import unittest
 
 import pytest
 
-from memoryserves import model
+from memoryserves import auth, model
 from memoryserves_2x import dataloader
 from memoryserves_2x import model as model_2x
 
@@ -87,43 +87,54 @@ class TestModelFuncs(unittest.TestCase):
         thedate = model_2x.parse_time(bad_date)
         assert str(thedate).startswith("201"), thedate
 
-@pytest.mark.legacy_port  # step 04: users and password hashes
-class TestUser(unittest.TestCase):
+class TestUser:
+    """2.x ``model.User`` (step 04): users are store rows, passwords go through ``auth``.
 
-    def test_create(self):
-        user = model_2x.User("ryan", "admin", "secret", "1.1.1.1")
+    2.x stored ``md5(password)`` unsalted; a new user now gets a salted scrypt hash, and an
+    imported 2.x hash (``md5$<hex>``) still verifies and asks for a rehash. 2.x ranks
+    (admin 3, user 2, guest 1, other 0) are now roles: ``auth.role_for`` maps any other role
+    string to ``anon``, rank 0.
+    """
+
+    def test_create(self, store):
+        user = store.create_user("ryan", "admin", auth.hash_password("secret"), ip="1.1.1.1")
         assert user.name == "ryan"
-        assert user.password == hashlib.md5(b"secret").hexdigest()
+        assert user.password_hash.startswith("scrypt$")
+        assert user.password_hash != hashlib.md5(b"secret").hexdigest()
         assert user.ip == "1.1.1.1"
 
-    def test_create_id(self):
-        user = model_2x.User("ryan", "admin", "secret", "1.1.1.1", id=3)
-        assert user.id == 3, user
+    def test_create_id(self, store):
+        store.bulk_load([], [], [model.User(id=3, name="ryan", role="admin", password_hash="md5$", ip="1.1.1.1")], {}, [])
+        assert store.get_user_by_name("ryan").id == 3
 
-    def test_passwords_match(self):
-        user = model_2x.User("ryan", "admin", "secret", "1.1.1.1")
-        assert user.passwords_match("secret")
+    def test_passwords_match(self, store):
+        user = store.create_user("ryan", "admin", auth.hash_password("secret"), ip="1.1.1.1")
+        assert auth.verify_password("secret", user.password_hash)[0]
 
-    def test_passwords_match_false(self):
-        user = model_2x.User("ryan", "admin", "secret", "1.1.1.1")
-        assert not user.passwords_match("public")
+    def test_passwords_match_false(self, store):
+        user = store.create_user("ryan", "admin", auth.hash_password("secret"), ip="1.1.1.1")
+        assert not auth.verify_password("public", user.password_hash)[0]
+
+    def test_passwords_match_imported_2x_hash(self, store):
+        user = store.create_user("ryan", "admin", "md5$" + hashlib.md5(b"secret").hexdigest())
+        assert auth.verify_password("secret", user.password_hash) == (True, True)
+        assert auth.verify_password("public", user.password_hash) == (False, False)
 
     # Ranks
     def test_rank_admin(self):
-        user = model_2x.User("ryan", "admin", "secret", "1.1.1.1")
-        assert user.get_rank() == 3, user.get_rank()
+        assert auth.role_for(_user("admin")) == "admin"
     def test_rank_user(self):
-        user = model_2x.User("ryan", "user", "secret", "1.1.1.1")
-        assert user.get_rank() == 2, user.get_rank()
+        assert auth.role_for(_user("user")) == "user"
     def test_rank_guest(self):
-        user = model_2x.User("ryan", "guest", "secret", "1.1.1.1")
-        assert user.get_rank() == 1, user.get_rank()
+        assert auth.role_for(_user("guest")) == "guest"
     def test_rank_anon(self):
-        user = model_2x.User("ryan", "", "secret", "1.1.1.1")
-        assert user.get_rank() == 0, user.get_rank()
+        assert auth.role_for(_user("")) == "anon"
     def test_rank_spam(self):
-        user = model_2x.User("ryan", "spam", "secret", "1.1.1.1")
-        assert user.get_rank() == 0, user.get_rank()
+        assert auth.role_for(_user("spam")) == "anon"
+
+
+def _user(role):
+    return model.User(id=1, name="ryan", role=role, password_hash="md5$", ip="1.1.1.1")
 
 
 class TestMemoryRecord:
