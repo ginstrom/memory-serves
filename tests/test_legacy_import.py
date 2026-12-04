@@ -421,7 +421,8 @@ def test_missing_and_repeated_record_ids_get_new_ones(tmp_path, opened):
     data[b"memories"] = {1: memory(1, "TM", "m", [record(0, 1, "a", "b"), record(7, 1, "c", "d")]),
                          2: memory(2, "TM2", "m", [record(7, 2, "e", "f")])}  # fmt: skip
     _, _, records = imported_records(tmp_path, opened, data)
-    assert {(r.memory_id, r.source): i for i, r in records.items()} == {(1, "c"): 7, (1, "a"): 8, (2, "e"): 9}
+    # New ids start at the 2.x next_id (10), as 2.x would have given them.
+    assert {(r.memory_id, r.source): i for i, r in records.items()} == {(1, "c"): 7, (1, "a"): 10, (2, "e"): 11}
 
 
 def test_record_dicts_tuple_and_text_dates(tmp_path, opened):
@@ -1075,3 +1076,37 @@ def test_other_prefs_strings_are_not_decoded_with_the_code_page(tmp_path, monkey
     folder.mkdir()
     (folder / "prefs.pickle").write_bytes(dumps0(prefs(note="データ".encode("cp932")), text_mode=True))
     assert legacy_import.read_prefs(folder)["note"] == "データ".encode("cp932").decode("latin-1")
+
+
+# ---------------------------------------------------------------------------- 2.x next_id (C2 clarification)
+
+
+def with_next_id(next_id, *records):
+    data = one_memory(*records)
+    data[b"next_id"] = next_id
+    return data
+
+
+def test_new_record_ids_continue_from_the_2x_next_id(tmp_path, opened):
+    """2.x never reused a record id below ``next_id``, even of a deleted record; nor does the import."""
+    _report, store, records = imported_records(tmp_path, opened, with_next_id(50, record(3, 1, "a", "b")))
+    assert sorted(records) == [3]
+    rec, created = store.upsert_record(1, {"source": "new", "trans": "neu"})
+    assert created and rec.id == 50
+
+
+def test_new_record_ids_follow_the_highest_id_above_next_id(tmp_path, opened):
+    _report, store, _records = imported_records(tmp_path, opened, with_next_id(2, record(8, 1, "a", "b")))
+    assert store.upsert_record(1, {"source": "new", "trans": "neu"})[0].id == 9
+
+
+def test_replaced_record_ids_start_at_the_2x_next_id(tmp_path, opened):
+    data = with_next_id(20, record(0, 1, "a", "b"), record(4, 1, "c", "d"))
+    _report, store, records = imported_records(tmp_path, opened, data)
+    assert {r.source: i for i, r in records.items()} == {"c": 4, "a": 20}
+    assert store.upsert_record(1, {"source": "new", "trans": "neu"})[0].id == 21
+
+
+def test_an_unreadable_next_id_is_ignored(tmp_path, opened):
+    _report, store, _records = imported_records(tmp_path, opened, with_next_id("x", record(3, 1, "a", "b")))
+    assert store.upsert_record(1, {"source": "new", "trans": "neu"})[0].id == 4

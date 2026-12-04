@@ -721,13 +721,14 @@ class Store:
 
     # ------------------------------------------------------------------------ bulk load
 
-    def bulk_load(self, memories: Iterable, records: Iterable, users: Iterable, settings: dict, log: Iterable) -> None:
+    def bulk_load(self, memories: Iterable, records: Iterable, users: Iterable, settings: dict, log: Iterable,
+                  *, last_record_id: int = 0) -> None:
         """Load a whole data set into an empty store in one transaction, keeping every id.
 
         Items are C2 dataclasses or dicts with their fields. Record keys must be unique under
         the loaded ``one_trans_per_source`` setting (``KeyConflict`` otherwise). The records,
         memories and users AUTOINCREMENT sequences end at the highest loaded ids, so new ones
-        get higher ids.
+        get higher ids; the records sequence ends at ``last_record_id`` instead if that is higher.
         """
         memories = [_as_dict(m) for m in memories]
         records = [_as_dict(r) for r in records]
@@ -780,6 +781,9 @@ class Store:
                     (int(e["id"]), _enc(e.get("severity") or ""), format_time(e.get("at")),
                      _enc(e.get("message") or ""), _enc(e.get("user") or "")),
                 )
+            if last_record_id > max((int(r["id"]) for r in records), default=0):
+                if not con.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = 'records'", (last_record_id,)).rowcount:
+                    con.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('records', ?)", (last_record_id,))
             return None, self._forget_records
 
         self._write(load)

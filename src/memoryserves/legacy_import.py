@@ -272,6 +272,7 @@ class LegacyData:
     memories: list[dict] = field(default_factory=list)  # each with "id" and "records" (a list of dicts)
     users: list[dict] = field(default_factory=list)
     log: list[dict] = field(default_factory=list)
+    next_id: int = 0  # data.pk: the next record id 2.x would have given (it never reused one)
 
 
 def _record_fields(raw, memory_id) -> dict:
@@ -307,6 +308,7 @@ def parse_pickled(data: dict) -> LegacyData:
             raise TypeError(f"user {key!r} is a {type(user).__name__}, not a dict")
         result.users.append({"id": key, **user})
     result.log = [entry for entry in (data.get("log") or []) if isinstance(entry, dict)]
+    result.next_id = _int(data.get("next_id"))
     return result
 
 
@@ -487,7 +489,7 @@ class _Mapper:
                       f"which was modified later; skipped")  # fmt: skip
         result = sorted(kept.values(), key=lambda r: (r.memory_id, r.id))
         seen: set[int] = set()
-        next_id = max((r.id for r in result), default=0) + 1
+        next_id = max(max((r.id for r in result), default=0) + 1, data.next_id)
         for rec in result:
             if rec.id <= 0 or rec.id in seen:
                 self.note("record_id", f"record {rec.id} in memory {rec.memory_id} has a missing or repeated id; given id {next_id}")
@@ -607,7 +609,8 @@ def run(data_folder: Path, store_path: Path) -> ImportReport | None:
             "legacy_import_report": report.as_setting(),
         }
         store = Store.open(importing)
-        store.bulk_load(memories, records, users, settings, log)
+        last_record_id = max(max((r.id for r in records), default=0), data.next_id - 1)
+        store.bulk_load(memories, records, users, settings, log, last_record_id=last_record_id)
         store.close()
         store = None
         wal, shm = Path(f"{importing}-wal"), Path(f"{importing}-shm")
