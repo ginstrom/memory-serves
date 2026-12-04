@@ -485,13 +485,11 @@ def concordance(call: Call, memory_id: int):
     return 200, {"records": [record_json(records[rid]) for rid in ids if rid in records]}
 
 
-FORMATS = ("felix", "tmx")
-
 
 def export_memory(call: Call, memory_id: int):
     call.require("tm_read")
     fmt = call.params.get("format")
-    if fmt not in FORMATS:  # missing, empty, repeated (a list) or unknown
+    if fmt not in export.FORMATS:  # missing, empty, repeated (a list) or unknown
         raise bad_request("'format' must be 'felix' or 'tmx'.")
     call.memory(memory_id)
     try:

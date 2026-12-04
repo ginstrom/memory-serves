@@ -28,6 +28,7 @@ from memoryserves.store import NotFound, Store
 from memoryserves.tmx.writer import create_tmx
 from memoryserves.web.language import get_code
 
+FORMATS = ("felix", "tmx")
 ALL_ZIP_NAME = "memory-serves-export.zip"
 PAGE_SIZE = 1000  # records read from the store at a time
 _CONTROL_CHARS = range(1, 10)  # 2.x cherrybase.replacer
