@@ -16,6 +16,7 @@ Memory Serves Manual
     connecting-from-felix
     search-and-replace
     downloading
+    exporting
     admin
     memory-importer
     faq

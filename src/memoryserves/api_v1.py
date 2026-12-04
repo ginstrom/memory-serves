@@ -485,7 +485,6 @@ def concordance(call: Call, memory_id: int):
     return 200, {"records": [record_json(records[rid]) for rid in ids if rid in records]}
 
 
-
 def export_memory(call: Call, memory_id: int):
     call.require("tm_read")
     fmt = call.params.get("format")
