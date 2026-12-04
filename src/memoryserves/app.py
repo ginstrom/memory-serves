@@ -4,7 +4,7 @@ Ported from 2.1.3's ``main.py`` (``configure_application``, ``set_up_logging``,
 ``launch_app``, ``main``). The data folder and log file follow contract C9.
 
 **Routes.** ``mount_routes`` is the one place that says what the server serves. The web UI is
-mounted at ``/``; later steps mount their applications next to it (step 07: ``/api``). Every
+mounted at ``/``, the JSON API at ``/api`` and 2.x's ``/jsonapi`` (410) next to it. Every
 application gets the same ``AppState``.
 """
 
@@ -348,10 +348,13 @@ def web_config(state: AppState) -> dict:
 
 
 def mount_routes(tree: cherrypy._cptree.Tree, state: AppState) -> None:
-    """Mount every application. Later steps add their line here (step 07: ``/api``)."""
+    """Mount every application: the web UI, the API and the 410 for 2.x's JSON API."""
+    from memoryserves.api_v1 import ApiRoot, GoneRoot, api_config
     from memoryserves.web.main import Root
 
     tree.mount(Root(state), "/", config=web_config(state))
+    tree.mount(ApiRoot(state), "/api", config=api_config())  # JSON API v1, 410 for 2.x paths
+    tree.mount(GoneRoot(), "/jsonapi", config=api_config())
 
 
 def build_tree(state: AppState, tree: cherrypy._cptree.Tree | None = None) -> cherrypy._cptree.Tree:
