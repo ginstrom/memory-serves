@@ -979,3 +979,25 @@ def test_a_failed_swap_keeps_the_empty_store_working(tmp_path, clients, monkeypa
     assert client.state.store.list_memories() == []  # open and attached
     assert (folder / "memoryserves.db").exists()
     assert not [p.name for p in folder.iterdir() if "import" in p.name]
+
+
+@pytest.mark.parametrize("host", ["evil.example:8765", "evil.example", "10.0.0.7:8765"])
+def test_loopback_trust_needs_a_local_host_header(tmp_path, clients, host):
+    """DNS rebinding: a page from another site, resolved to 127.0.0.1, sends its own Host name."""
+    client = clients(write_corrupt(tmp_path / "data"))
+    token = client.get("/").csrf_token()
+    write_2x(client.state.data_folder)
+    response = client.post("/admin/importlegacy", {"csrf_token": token}, headers={"Host": host})
+    assert response.status == 403
+    assert client.state.store is None
+
+
+@pytest.mark.parametrize("host", ["localhost:8765", "127.0.0.1", "[::1]:8765", "ms-server:8765"])
+def test_loopback_trust_accepts_local_and_configured_host_names(tmp_path, clients, host):
+    client = clients(write_corrupt(tmp_path / "data"))
+    client.state.host = "ms-server"
+    token = client.get("/").csrf_token()
+    write_2x(client.state.data_folder)
+    response = client.post("/admin/importlegacy", {"csrf_token": token}, headers={"Host": host})
+    assert response.status == 303
+    assert client.state.store is not None

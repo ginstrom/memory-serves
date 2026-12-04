@@ -7,6 +7,15 @@ and a **Retry import** button, except ``/admin/importlegacy``, which runs the re
 With no store there are no users to log in as, so the computer that runs Memory Serves stands in
 for an admin: a request from a loopback address may run the import. With a store, a
 ``site_admin`` may too (the import itself refuses unless the store is empty).
+
+Trusting loopback has two caveats:
+
+* A reverse proxy on the same computer makes every request look local. Anyone who puts
+  Memory Serves behind one must block ``/admin/importlegacy`` at the proxy (see the manual).
+* DNS rebinding: a web page on another site can point its own name at 127.0.0.1 and post to
+  this server from the user's browser. Such a request carries that site's name in its
+  ``Host`` header, so loopback is trusted only when ``Host`` names this computer: a loopback
+  name or address, or the host Memory Serves was configured to show (``state.host``).
 """
 
 import ipaddress
@@ -19,15 +28,41 @@ from memoryserves.web import context as ctx
 IMPORT_PATH = "/admin/importlegacy"
 
 
-def from_server_computer() -> bool:
+LOOPBACK_NAMES = ("localhost", "localhost.")
+
+
+def host_name(header: str) -> str:
+    """The host part of a ``Host`` header, lowercased, without port or IPv6 brackets."""
+    header = header.strip().lower()
+    if header.startswith("["):
+        return header[1:].partition("]")[0]
+    if header.count(":") == 1:
+        return header.partition(":")[0]
+    return header
+
+
+def is_local_host(name: str, configured: str) -> bool:
+    if name in LOOPBACK_NAMES or name.endswith(".localhost") or name == configured.strip().lower():
+        return True
     try:
-        return ipaddress.ip_address(ctx.remote_ip()).is_loopback
+        return ipaddress.ip_address(name).is_loopback
     except ValueError:
         return False
 
 
+def from_server_computer(state) -> bool:
+    """Whether the request comes from a browser on this computer (see the module notes)."""
+    try:
+        if not ipaddress.ip_address(ctx.remote_ip()).is_loopback:
+            return False
+    except ValueError:
+        return False
+    header = cherrypy.serving.request.headers.get("Host", "")
+    return is_local_host(host_name(header), state.host)
+
+
 def may_import(state) -> bool:
-    return from_server_computer() or (state.store is not None and ctx.can(state, "site_admin"))
+    return from_server_computer(state) or (state.store is not None and ctx.can(state, "site_admin"))
 
 
 def page(state, status: int = 503) -> bytes:
