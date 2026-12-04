@@ -14,8 +14,9 @@ whitespace-sensitive); the normalized forms are only for matching. Lookups use t
 
 The match cache holds ``(record_id, source_cmp, trans_cmp)`` per memory, built on first use and
 updated after every committed record write. It has its own lock, which a writer takes only after
-its commit; building a cache holds that lock from its SELECT until the cache is installed, so a
-write committed meanwhile is applied on top (cache updates are idempotent).
+its commit and only briefly. A cache is built (read and normalized) without that lock; a write
+committed during the build is queued on it and applied when the build installs the cache (cache
+updates are idempotent), so neither writers nor readers of other memories wait for a build.
 
 Text that UTF-8 cannot hold (lone surrogates, which Felix's UTF-16 strings and
 ``matching.normalize`` can produce) is stored as a BLOB of its ``surrogatepass`` UTF-8 bytes and
@@ -236,6 +237,19 @@ class _MatchCache:
         self.snapshot: tuple[MatchEntry, ...] | None = None
 
 
+class _CacheBuild:
+    """A cache being built, outside the cache lock. Writers committed meanwhile queue their
+    cache updates in ``pending``; the builder applies them when it installs the cache."""
+
+    __slots__ = ("cancelled", "done", "normalize", "pending")
+
+    def __init__(self, normalize: Callable[[str], str]):
+        self.normalize = normalize
+        self.pending: list[tuple[str, Any]] = []  # ("put", Record) or ("drop", record id)
+        self.cancelled = False
+        self.done = threading.Event()
+
+
 class Store:
     """The SQLite store. Create it with ``Store.open(path)``; see the module docstring."""
 
@@ -247,6 +261,7 @@ class Store:
         self._connections_lock = threading.Lock()
         self._cache_lock = threading.Lock()
         self._caches: dict[int, _MatchCache] = {}
+        self._builds: dict[int, _CacheBuild] = {}
         self._normalize: Callable[[str], str] = prefs.DEFAULT_NORMALIZER
 
     # ------------------------------------------------------------------------ lifecycle
@@ -270,6 +285,7 @@ class Store:
             con.close()
         with self._cache_lock:
             self._caches.clear()
+            self._cancel_builds(list(self._builds))
 
     def _conn(self) -> sqlite3.Connection:
         con = getattr(self._local, "con", None)
@@ -546,28 +562,58 @@ class Store:
 
         The result is an immutable snapshot; later writes don't change it.
         """
-        with self._cache_lock:
-            cache = self._caches.get(memory_id)
-            if cache is None:
-                cache = self._build_cache(memory_id)
-            if cache.snapshot is None:
-                cache.snapshot = tuple(cache.entries.values())
-            return cache.snapshot
+        while True:
+            with self._cache_lock:
+                cache = self._caches.get(memory_id)
+                if cache is not None:
+                    if cache.snapshot is None:
+                        cache.snapshot = tuple(cache.entries.values())
+                    return cache.snapshot
+            self._build_cache(memory_id)
 
-    def _build_cache(self, memory_id: int) -> _MatchCache:
-        # Called with _cache_lock held, so a write committed during the SELECT is applied after.
-        con = self._conn()
-        if not con.execute("SELECT 1 FROM memories WHERE id = ?", (memory_id,)).fetchone():
-            raise NotFound(f"memory {memory_id}")
-        norm = self._normalize
-        entries = {}
-        for record_id, source, trans in con.execute(
-            "SELECT id, source, trans FROM records WHERE memory_id = ? ORDER BY id", (memory_id,)
-        ):
-            entries[record_id] = (record_id, norm(_dec(source)), norm(_dec(trans)))
-        cache = _MatchCache(entries)
-        self._caches[memory_id] = cache
-        return cache
+    def _build_cache(self, memory_id: int) -> None:
+        """Build the memory's cache, or wait for the build another thread has started.
+
+        The records are read and normalized without the cache lock, so writers (which update
+        caches after their commit) and readers of other memories don't wait. A writer that
+        commits during the build queues its update on the build. The build registers before
+        its SELECT, so every write is either in the SELECT or queued (or both: updates are
+        idempotent and queued in commit order). A build cancelled meanwhile (memory deleted,
+        normalization changed) is discarded; the caller tries again.
+        """
+        with self._cache_lock:
+            if memory_id in self._caches:
+                return
+            build = self._builds.get(memory_id)
+            owner = build is None
+            if owner:
+                build = self._builds[memory_id] = _CacheBuild(self._normalize)
+        if not owner:
+            build.done.wait()
+            return
+        try:
+            con = self._conn()
+            if not con.execute("SELECT 1 FROM memories WHERE id = ?", (memory_id,)).fetchone():
+                raise NotFound(f"memory {memory_id}")
+            norm = build.normalize
+            entries = {}
+            for record_id, source, trans in con.execute(
+                "SELECT id, source, trans FROM records WHERE memory_id = ? ORDER BY id", (memory_id,)
+            ):
+                entries[record_id] = (record_id, norm(_dec(source)), norm(_dec(trans)))
+            with self._cache_lock:
+                if not build.cancelled:
+                    for action, item in build.pending:
+                        if action == "put":
+                            entries[item.id] = (item.id, norm(item.source), norm(item.trans))
+                        else:
+                            entries.pop(item, None)
+                    self._caches[memory_id] = _MatchCache(entries)
+        finally:
+            with self._cache_lock:
+                if self._builds.get(memory_id) is build:
+                    del self._builds[memory_id]
+            build.done.set()
 
     def _forget_records(self) -> None:
         """After a write that changed many records or the normalization: drop the match caches
@@ -583,24 +629,42 @@ class Store:
         with self._cache_lock:
             self._normalize = normalize
             self._caches.clear()
+            self._cancel_builds(list(self._builds))
+
+    def _cancel_builds(self, memory_ids) -> None:
+        """Discard the builds in progress for ``memory_ids`` (called with the cache lock)."""
+        for memory_id in memory_ids:
+            build = self._builds.pop(memory_id, None)
+            if build is not None:
+                build.cancelled = True
 
     def _cache_put(self, record: Record) -> None:
+        norm = self._normalize
+        entry = (record.id, norm(record.source), norm(record.trans))  # outside the lock
         with self._cache_lock:
             cache = self._caches.get(record.memory_id)
             if cache is not None:
-                norm = self._normalize
-                cache.entries[record.id] = (record.id, norm(record.source), norm(record.trans))
+                if self._normalize is norm:
+                    cache.entries[record.id] = entry
+                else:  # the settings changed meanwhile (then the cache is new; rare)
+                    cache.entries[record.id] = (record.id, self._normalize(record.source), self._normalize(record.trans))
                 cache.snapshot = None
+            elif (build := self._builds.get(record.memory_id)) is not None:
+                build.pending.append(("put", record))
 
     def _cache_drop_record(self, memory_id: int, record_id: int) -> None:
         with self._cache_lock:
             cache = self._caches.get(memory_id)
-            if cache is not None and cache.entries.pop(record_id, None) is not None:
-                cache.snapshot = None
+            if cache is not None:
+                if cache.entries.pop(record_id, None) is not None:
+                    cache.snapshot = None
+            elif (build := self._builds.get(memory_id)) is not None:
+                build.pending.append(("drop", record_id))
 
     def _cache_drop_memory(self, memory_id: int) -> None:
         with self._cache_lock:
             self._caches.pop(memory_id, None)
+            self._cancel_builds([memory_id])
 
     def _current_normalizer(self) -> Callable[[str], str]:
         return prefs.make_normalizer({key: self.get_setting(key) for key in prefs.NORMALIZE_KEYS})
