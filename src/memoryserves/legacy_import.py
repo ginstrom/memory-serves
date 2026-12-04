@@ -381,26 +381,48 @@ def _int(value, default: int = 0) -> int:
         return default
 
 
+# The kinds of repair, as (singular, plural) for the summary log entry, in its order.
+REPAIRS = {
+    "empty": ("record without a source or translation skipped", "records without a source or translation skipped"),
+    "duplicate": ("record with a repeated key skipped", "records with a repeated key skipped"),
+    "record_id": ("record id replaced", "record ids replaced"),
+    "memory_name": ("memory renamed", "memories renamed"),
+    "memtype": ("memory type changed", "memory types changed"),
+    "user": ("user skipped", "users skipped"),
+    "role": ("user role changed", "user roles changed"),
+}
+SUMMARY = "Repairs made by the 2.x import:"
+
+
 class _Mapper:
     """Turns ``LegacyData`` into C2 rows, repairing what 2.x allowed and 3.0 doesn't."""
 
     def __init__(self, one_trans: bool):
         self.one_trans = one_trans
         self.notes: list[str] = []  # becomes the import's log entries
+        self.counts = dict.fromkeys(REPAIRS, 0)
 
-    def note(self, message: str) -> None:
+    def note(self, kind: str, message: str) -> None:
         logger.warning("Legacy import: %s", message)
+        self.counts[kind] += 1
         self.notes.append(message)
+
+    def summary(self) -> str:
+        """One log entry counting every kind of repair."""
+        if not any(self.counts.values()):
+            return f"{SUMMARY} none were needed."
+        parts = [f"{n} {REPAIRS[kind][n != 1]}" for kind, n in self.counts.items()]
+        return f"{SUMMARY} {', '.join(parts)}."
 
     def memory(self, mem: dict) -> Memory:
         memtype = _str(mem.get("memtype")) or "m"
         if memtype not in ("m", "g"):
-            self.note(f"memory {mem['id']} has type {memtype!r}; imported as a memory")
+            self.note("memtype", f"memory {mem['id']} has type {memtype!r}; imported as a memory")
             memtype = "m"
         name = _str(mem.get("name"))
         if not name:
             name = f"Memory {mem['id']}"
-            self.note(f"memory {mem['id']} has no name; named {name!r}")
+            self.note("memory_name", f"memory {mem['id']} has no name; named {name!r}")
         return Memory(
             id=int(mem["id"]), name=name, memtype=memtype, creator=_str(mem.get("creator")),
             created_on=legacy_time(mem.get("created_on")), client=_str(mem.get("client")),
@@ -426,7 +448,7 @@ class _Mapper:
             for raw in mem["records"]:
                 rec = self.record(raw, int(mem["id"]))
                 if not rec.source or not rec.trans:
-                    self.note(f"record {rec.id} in memory {rec.memory_id} has an empty source or translation; skipped")
+                    self.note("empty", f"record {rec.id} in memory {rec.memory_id} has an empty source or translation; skipped")
                     continue
                 records.append(rec)
         kept: dict[tuple, Record] = {}
@@ -438,14 +460,14 @@ class _Mapper:
                 continue
             newer, older = (rec, other) if self._newer(rec, other) else (other, rec)
             kept[key] = newer
-            self.note(f"record {older.id} in memory {older.memory_id} has the same key as record {newer.id}, "
+            self.note("duplicate", f"record {older.id} in memory {older.memory_id} has the same key as record {newer.id}, "
                       f"which was modified later; skipped")  # fmt: skip
         result = sorted(kept.values(), key=lambda r: (r.memory_id, r.id))
         seen: set[int] = set()
         next_id = max((r.id for r in result), default=0) + 1
         for rec in result:
             if rec.id <= 0 or rec.id in seen:
-                self.note(f"record {rec.id} in memory {rec.memory_id} has a missing or repeated id; given id {next_id}")
+                self.note("record_id", f"record {rec.id} in memory {rec.memory_id} has a missing or repeated id; given id {next_id}")
                 rec.id, next_id = next_id, next_id + 1
             seen.add(rec.id)
         return result
@@ -462,11 +484,11 @@ class _Mapper:
             name = _str(raw.get("name"))
             user_id = _int(raw.get("id"))
             if not name or name in names or user_id <= 0:
-                self.note(f"user {user_id} ({name!r}) has a missing or repeated name or id; skipped")
+                self.note("user", f"user {user_id} ({name!r}) has a missing or repeated name or id; skipped")
                 continue
             role = _str(raw.get("role"))
             if role not in ROLES:
-                self.note(f"user {name!r} has the unknown role {role!r}; imported as 'user'")
+                self.note("role", f"user {name!r} has the unknown role {role!r}; imported as 'user'")
                 role = "user"
             names.add(name)
             users.append(User(id=user_id, name=name, role=role, password_hash="md5$" + _str(raw.get("password")).lower(),
@@ -548,7 +570,7 @@ def run(data_folder: Path, store_path: Path) -> ImportReport | None:
             imported_at=utc_now(),
         )  # fmt: skip
         next_log_id = len(log) + 1
-        for note in [*mapper.notes, f"{report.banner()} Source: {source}"]:
+        for note in [*mapper.notes, mapper.summary(), f"{report.banner()} Source: {source}"]:
             log.append(LogEntry(id=next_log_id, severity="info", at=report.imported_at, message=note, user=""))
             next_log_id += 1
         settings = {

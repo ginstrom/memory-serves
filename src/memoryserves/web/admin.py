@@ -96,7 +96,6 @@ class Admin:
         if report is None:
             ctx.feedback_info(f"No Memory Serves 2.x data found in {state.data_folder}.")
             raise cherrypy.HTTPRedirect(import_failed.IMPORT_PATH, 303)
-        ctx.log_info(state, report.banner())
         ctx.feedback_success(report.banner())
         raise cherrypy.HTTPRedirect("/", 303)
 

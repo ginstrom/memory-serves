@@ -1001,3 +1001,37 @@ def test_loopback_trust_accepts_local_and_configured_host_names(tmp_path, client
     response = client.post("/admin/importlegacy", {"csrf_token": token}, headers={"Host": host})
     assert response.status == 303
     assert client.state.store is not None
+
+
+SUMMARY = "Repairs made by the 2.x import:"
+
+
+def test_the_import_log_has_one_summary_of_the_repairs(tmp_path, opened):
+    data = one_memory(record(1, 1, "a", "b", last_modified=T3), record(2, 1, "a", "b", last_modified=T1),
+                      record(3, 1, "", "d"), record(0, 1, "e", "f"))  # fmt: skip
+    data[b"memories"][7] = memory(7, "", "x", [])
+    _report, store, _records = imported_records(tmp_path, opened, data)
+    summaries = [e.message for e in store.list_log() if e.message.startswith(SUMMARY)]
+    assert summaries == [
+        f"{SUMMARY} 1 record without a source or translation skipped, 1 record with a repeated key skipped, "
+        "1 record id replaced, 1 memory renamed, 1 memory type changed, 0 users skipped, 1 user role changed."
+    ]
+    assert sum("has the same key" in e.message for e in store.list_log()) == 1  # per-item entries stay
+
+
+def test_an_import_without_repairs_still_logs_the_summary(tmp_path, opened):
+    data = one_memory(record(1, 1, "a", "b"))
+    data[b"users"] = {1: data[b"users"][1]}
+    _report, store, _records = imported_records(tmp_path, opened, data)
+    summaries = [e.message for e in store.list_log() if e.message.startswith(SUMMARY)]
+    assert summaries == [f"{SUMMARY} none were needed."]
+
+
+def test_admin_import_logs_the_banner_once(tmp_path, clients):
+    folder = tmp_path / "data"
+    client = clients(folder.mkdir() or folder)
+    write_2x(folder)
+    retry(client)
+    banner = client.state.store.get_setting("legacy_import_report")
+    text = legacy_import.banner(banner)
+    assert sum(e.message.startswith(text) for e in client.state.store.list_log()) == 1
