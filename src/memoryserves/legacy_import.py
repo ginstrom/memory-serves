@@ -32,7 +32,10 @@ from memoryserves.model import (
 )
 from memoryserves.store import Store
 
-__all__ = ["ImportReport", "LegacyImportError", "LegacyRecord", "banner", "loads", "run"]
+__all__ = [
+    "ImportReport", "LegacyData", "LegacyImportError", "LegacyRecord", "banner", "legacy_time", "loads",
+    "memory_from_2x", "parse_pickled", "read_pickle", "read_sqlite", "record_from_2x", "run",
+]  # fmt: skip
 
 logger = logging.getLogger(__name__)
 
@@ -240,7 +243,7 @@ def find_source(data_folder: Path, prefs: Mapping[str, Any]) -> Path | None:
 
 
 @dataclass
-class _Data:
+class LegacyData:
     """2.x data as plain dicts, before mapping: what ``data.pk`` or ``data.db`` held."""
 
     memories: list[dict] = field(default_factory=list)  # each with "id" and "records" (a list of dicts)
@@ -258,11 +261,16 @@ def _record_fields(raw, memory_id) -> dict:
     return fields
 
 
-def read_pickle(path: Path) -> _Data:
+def read_pickle(path: Path) -> LegacyData:
     data = loads(Path(path).read_bytes())
     if not isinstance(data, dict) or not isinstance(data.get("memories"), dict):
         raise TypeError(f"{path} is not a Memory Serves 2.x data file")
-    result = _Data()
+    return parse_pickled(data)
+
+
+def parse_pickled(data: dict) -> LegacyData:
+    """The memories (with their records), users and log of an unpickled ``data.pk``."""
+    result = LegacyData()
     for key, mem in data["memories"].items():
         if not isinstance(mem, dict):
             raise TypeError(f"memory {key!r} is a {type(mem).__name__}, not a dict")
@@ -279,7 +287,7 @@ def read_pickle(path: Path) -> _Data:
     return result
 
 
-def read_sqlite(path: Path) -> _Data:
+def read_sqlite(path: Path) -> LegacyData:
     """The older SQLAlchemy ``data.db``, opened read-only so it can't change."""
     uri = Path(path).resolve().as_uri() + "?mode=ro"
     con = sqlite3.connect(uri, uri=True)
@@ -293,7 +301,7 @@ def read_sqlite(path: Path) -> _Data:
             names = [d[0] for d in cur.description]
             return [{n: _text(v) if isinstance(v, bytes) else v for n, v in zip(names, row, strict=True)} for row in cur]
 
-        result = _Data()
+        result = LegacyData()
         by_id = {}
         for mem in rows("memories"):
             mem["records"] = []
@@ -374,7 +382,7 @@ def _int(value, default: int = 0) -> int:
 
 
 class _Mapper:
-    """Turns ``_Data`` into C2 rows, repairing what 2.x allowed and 3.0 doesn't."""
+    """Turns ``LegacyData`` into C2 rows, repairing what 2.x allowed and 3.0 doesn't."""
 
     def __init__(self, one_trans: bool):
         self.one_trans = one_trans
@@ -411,7 +419,7 @@ class _Mapper:
             validated=parse_validated(rec.get("validated")), ref_count=max(0, _int(rec.get("ref_count"))),
         )  # fmt: skip
 
-    def records(self, data: _Data) -> list[Record]:
+    def records(self, data: LegacyData) -> list[Record]:
         """Every record with a valid key; ids repaired; one per key (the latest modified)."""
         records = []
         for mem in data.memories:
@@ -447,7 +455,7 @@ class _Mapper:
         floor = datetime.min.replace(tzinfo=UTC)
         return (a.last_modified or floor, a.id) > (b.last_modified or floor, b.id)
 
-    def users(self, data: _Data) -> list[User]:
+    def users(self, data: LegacyData) -> list[User]:
         users: list[User] = []
         names: set[str] = set()
         for raw in sorted(data.users, key=lambda u: _int(u.get("id"))):
@@ -466,12 +474,23 @@ class _Mapper:
         return users
 
     @staticmethod
-    def log(data: _Data) -> list[LogEntry]:
+    def log(data: LegacyData) -> list[LogEntry]:
         return [
             LogEntry(id=i, severity=_str(e.get("severity")) or "info", at=legacy_time(e.get("when")),
                      message=_str(e.get("message")), user=_str(e.get("user")))
             for i, e in enumerate(data.log, start=1)
         ]  # fmt: skip
+
+
+def record_from_2x(fields: Mapping[str, Any], memory_id: int) -> Record:
+    """One 2.x record (``MemoryRecord`` state or a ``data.db`` row) as a C2 ``Record`` in
+    memory ``memory_id``. Text and times are converted; keys and ids are checked by ``run``."""
+    return _Mapper(one_trans=False).record(dict(fields), memory_id)
+
+
+def memory_from_2x(fields: Mapping[str, Any]) -> Memory:
+    """One 2.x memory (a ``data.pk`` memory dict or a ``data.db`` row, with ``id``) as a C2 ``Memory``."""
+    return _Mapper(one_trans=False).memory(dict(fields))
 
 
 def privileges_from(user_privs) -> dict[str, dict[str, bool]]:

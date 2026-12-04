@@ -1,44 +1,34 @@
 #encoding: UTF8
+"""
+2.x ``legacy`` module tests (the SQLAlchemy ``data.db`` layer), ported in step 06.
 
-import unittest
+2.x read ``data.db`` through SQLAlchemy; 3.0 only imports it, with ``legacy_import``. Times are
+converted from naive server-local time to UTC, and an unreadable time is left empty where 2.x
+used the current time. ``parse_validated`` is ``memoryserves.model.parse_validated``.
+"""
+
 import datetime
+import shutil
+import unittest
+from pathlib import Path
 
-from unittest import mock
+from memoryserves import legacy_import, model
 
-from .. import fake_cherrypy
-from .. import utils
-from memoryserves_2x import model
-from memoryserves_2x import dataloader
-from sqlalchemy.orm import clear_mappers
-from memoryserves_2x import globalsearch as gs
-from memoryserves_2x import legacy
-from memoryserves_2x import main
-from memoryserves_2x import cherrybase
-import pytest
-
-pytestmark = pytest.mark.legacy_port
-
-class EngineHolder:
-    engine = None
-    SessionClass = None
+FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "legacy"
 
 
-def setUpModule():
-    EngineHolder.SessionClass = dataloader.make_session_class(EngineHolder.engine)
-
-
-def tearDownModule():
-    clear_mappers()
+def _local(*args):
+    return datetime.datetime(*args).astimezone(datetime.UTC).replace(microsecond=0)
 
 
 class TestParseTime(unittest.TestCase):
     def test_datetime(self):
         """
-        A datetime object is returned as-is
+        A datetime object is kept (as UTC)
         """
         expr = datetime.datetime(1999, 9, 9, 9, 9, 9)
-        actual = legacy.parse_time(expr)
-        expected = expr
+        actual = legacy_import.legacy_time(expr)
+        expected = _local(1999, 9, 9, 9, 9, 9)
         assert actual == expected, actual
 
     def test_unicode(self):
@@ -46,76 +36,63 @@ class TestParseTime(unittest.TestCase):
         A unicode string is parsed into a datetime object.
         """
         expr = "1998/1/1 5:6:7"
-        actual = legacy.parse_time(expr)
-        expected = datetime.datetime(1998, 1, 1, 5, 6, 7)
+        actual = legacy_import.legacy_time(expr)
+        expected = _local(1998, 1, 1, 5, 6, 7)
         assert actual == expected, actual
 
     def test_bogus(self):
         """
-        A bogus string returns the get_now function output
+        A bogus string is no time (2.x used the current time)
         """
         expr = "foo"
-        actual = legacy.parse_time(expr)
-        assert isinstance(actual, datetime.datetime)
+        actual = legacy_import.legacy_time(expr)
+        assert actual is None
 
 
 class TestParseValidated(unittest.TestCase):
     def test_true(self):
         validated = "true"
-        actual = legacy.parse_validated(validated)
+        actual = model.parse_validated(validated)
         assert actual is True, actual
 
     def test_True(self):
         validated = "True"
-        actual = legacy.parse_validated(validated)
+        actual = model.parse_validated(validated)
         assert actual is True, actual
 
     def test_false(self):
         validated = "false"
-        actual = legacy.parse_validated(validated)
+        actual = model.parse_validated(validated)
         assert actual is False, actual
 
     def test_False(self):
         validated = "False"
-        actual = legacy.parse_validated(validated)
+        actual = model.parse_validated(validated)
         assert actual is False, actual
 
     def test_FalseActual(self):
         validated = False
-        actual = legacy.parse_validated(validated)
+        actual = model.parse_validated(validated)
         assert actual is False, actual
 
     def test_TrueActual(self):
         validated = True
-        actual = legacy.parse_validated(validated)
+        actual = model.parse_validated(validated)
         assert actual is True, actual
 
     def test_foo(self):
         validated = "foo"
-        actual = legacy.parse_validated(validated)
+        actual = model.parse_validated(validated)
         assert actual is True, actual
 
 
-class TestLoadMemoriesLegacy(unittest.TestCase):
-
-    def setUp(self):
-        EngineHolder.engine = dataloader.get_engine(":memory:")
-        EngineHolder.SessionClass = dataloader.make_session_class(EngineHolder.engine)
-
-    def tearDown(self):
-        clear_mappers()
-
-    def test_load_memories(self):
-        """
-        Load memories (with their records) from the database
-        """
-        session = EngineHolder.SessionClass()
-        mem = model.Memory("foo", "m")
-        session.add(mem)
-        session.flush()
-
-        dataloader.load_memories(session)
-
-        assert mem.id == 1, mem.id
-        assert model.Data.memories[1].mem["name"] == "foo", model.Data.memories
-
+def test_load_memories(tmp_path):
+    """
+    Load memories (with their records) from the database: the archive's testdata.db holds one
+    memory, "foo", with id 1.
+    """
+    shutil.copy(FIXTURES / "v2-testdata-db" / "data.db", tmp_path / "data.db")
+    data = legacy_import.read_sqlite(tmp_path / "data.db")
+    assert [(m["id"], m["name"], m["records"]) for m in data.memories] == [(1, "foo", [])]
+    mem = legacy_import.memory_from_2x(data.memories[0])
+    assert (mem.id, mem.name, mem.memtype) == (1, "foo", "m")

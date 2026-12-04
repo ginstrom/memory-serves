@@ -5,10 +5,10 @@
 Record cmp values (``source_cmp``/``trans_cmp``) are no longer record attributes. The store's
 match cache holds them, so the cmp tests read ``store.match_entries``.
 
-Tests for behaviour later steps port are kept as written for 2.x and marked ``legacy_port``:
-step 06 (2.x date strings, the SQLAlchemy ``legacy`` classes and the pickle repair helpers in
-``dataloader``). Deleted tests are listed in the step 03 execution record. ``TestUser`` (users
-and password hashes) was ported in step 04 to the store and ``memoryserves.auth``.
+Deleted tests are listed in the step 03 execution record. ``TestUser`` (users and password
+hashes) was ported in step 04 to the store and ``memoryserves.auth``. Step 06 ported the 2.x date
+strings, the SQLAlchemy ``legacy`` classes and the pickle repair helpers in ``dataloader`` to
+``memoryserves.legacy_import``, which maps 2.x data on import.
 """
 
 import datetime
@@ -18,9 +18,13 @@ import unittest
 
 import pytest
 
-from memoryserves import auth, model
-from memoryserves_2x import dataloader
-from memoryserves_2x import model as model_2x
+from memoryserves import auth, legacy_import, model
+from tests.py2pickle import Py2Record, dumps2
+
+
+def _local(*args):
+    """A naive 2.x time as the import stores it: local time in UTC, whole seconds."""
+    return datetime.datetime(*args).astimezone(datetime.UTC).replace(microsecond=0)
 
 
 def _record(source, trans, **fields):
@@ -80,12 +84,13 @@ class TestMakeKeySource(unittest.TestCase):
         key = model.make_key_source(rec)
         assert key == 'x', key
 
-@pytest.mark.legacy_port  # step 06: 2.x "YYYY/MM/DD hh:mm:ss" date strings
 class TestModelFuncs(unittest.TestCase):
+    """2.x replaced an unreadable date with the current time; the import leaves it empty (step 06)."""
+
     def test_bad_date(self):
         bad_date = "??:00:00 00:00:00"
-        thedate = model_2x.parse_time(bad_date)
-        assert str(thedate).startswith("201"), thedate
+        thedate = legacy_import.legacy_time(bad_date)
+        assert thedate is None, thedate
 
 class TestUser:
     """2.x ``model.User`` (step 04): users are store rows, passwords go through ``auth``.
@@ -172,50 +177,38 @@ class TestMemoryRecord:
         rec = _add(store, "x", "y", validated="True")
         assert model.make_key_both(rec) == ("x", "y"), rec
 
-@pytest.mark.legacy_port  # step 06: the 2.x SQLAlchemy legacy.Record class
 class TestRecordModel(unittest.TestCase):
-
-    def test_cmp(self):
-        rec = model_2x.Record("<strong>spam</strong>", """<font style="color: red">egg</font>""")
-
-        assert rec.source_cmp == "spam", rec.source_cmp
-        assert rec.trans_cmp == "egg", rec.trans_cmp
-
-    def test_cmp_complex(self):
-        rec = model_2x.Record("""I <b>love <i>spam</i></b> in the morning!""", """<font style="color: red">egg</font>""")
-
-        assert rec.source_cmp.lower() == "i love spam in the morning!", rec.source_cmp
+    """2.x ``legacy.Record`` (the SQLAlchemy row class) is gone; ``legacy_import.record_from_2x``
+    maps its rows (step 06). Its ``source_cmp``/``trans_cmp`` are the store's match cache now
+    (``TestMemoryRecord``), so the two cmp tests were dropped. A record belongs to the memory
+    that holds it, so ``memory_id`` comes from there."""
 
     def test_id(self):
-        rec = model_2x.Record("source", "trans", id="3")
+        rec = legacy_import.record_from_2x(dict(source="source", trans="trans", id="3"), 1)
         assert rec.id == 3, rec
 
     def test_id_none(self):
-        rec = model_2x.Record("source", "trans")
+        rec = legacy_import.record_from_2x(dict(source="source", trans="trans"), 1)
         assert rec.id == 0, rec
 
     def test_memory_id(self):
-        rec = model_2x.Record("source", "trans", memory_id="3")
+        rec = legacy_import.record_from_2x(dict(source="source", trans="trans", memory_id="9"), 3)
         assert rec.memory_id == 3, rec
 
-    def test_memory_id_none(self):
-        rec = model_2x.Record("source", "trans")
-        assert rec.memory_id == 0, rec
-
     def test_validated_False(self):
-        rec = model_2x.Record("x", "y", validated=False)
+        rec = legacy_import.record_from_2x(dict(source="x", trans="y", validated=False), 1)
         assert rec.validated == False, rec
 
     def test_validated_True(self):
-        rec = model_2x.Record("x", "y", validated=True)
+        rec = legacy_import.record_from_2x(dict(source="x", trans="y", validated=True), 1)
         assert rec.validated == True, rec
 
     def test_validated_str_False(self):
-        rec = model_2x.Record("x", "y", validated="False")
+        rec = legacy_import.record_from_2x(dict(source="x", trans="y", validated="False"), 1)
         assert rec.validated == False, rec
 
     def test_validated_str_True(self):
-        rec = model_2x.Record("x", "y", validated="True")
+        rec = legacy_import.record_from_2x(dict(source="x", trans="y", validated="True"), 1)
         assert rec.validated == True, rec
 
 class TestVariousModelStuff(unittest.TestCase):
@@ -245,87 +238,61 @@ class TestVariousModelStuff(unittest.TestCase):
         assert model.reliability_stats([]) == (0, 0, 0.0)
 
 
-@pytest.mark.legacy_port  # step 06: repairs of 2.x pickled records
-class TestMassageRecords(unittest.TestCase):
+class TestMassageRecords:
+    """2.x ``dataloader.massage_records``: pickled records may be ``MemoryRecord`` objects or dicts
+    (step 06: ``legacy_import.parse_pickled``, with stand-in pickles from ``tests/py2pickle.py``)."""
+
+    @staticmethod
+    def records(records):
+        loaded = legacy_import.loads(dumps2({b"memories": {1: {b"name": "m", b"records": records}}}))
+        mem = legacy_import.parse_pickled(loaded).memories[0]
+        return {(r.source, r.trans): r for r in (legacy_import.record_from_2x(f, mem["id"]) for f in mem["records"])}
+
     def test_empty(self):
-        records = {}
-
-        mrecords = dict((model_2x.MAKE_KEY(r), r) for r in dataloader.massage_records(records))
-
-        assert mrecords == {}, mrecords
+        assert self.records({}) == {}
 
     def test_dicts(self):
-        records = { 1 : dict(source="foo", trans="bar"),
-                    2 : dict(source="spam", trans="eggs")}
-
-        mrecords = dict((model_2x.MAKE_KEY(r), r) for r in dataloader.massage_records(records))
-
-        key1 = model_2x.MAKE_KEY(records[1])
-        assert mrecords[key1].source == "foo", mrecords[key1].source
-        key2 = model_2x.MAKE_KEY(records[2])
-        assert mrecords[key2].trans == "eggs", mrecords[key2].trans
+        mrecords = self.records({1: {b"source": "foo", b"trans": "bar"}, 2: {b"source": "spam", b"trans": "eggs"}})
+        assert mrecords[("foo", "bar")].source == "foo"
+        assert mrecords[("spam", "eggs")].trans == "eggs"
 
     def test_records(self):
-        records = { 1 : model_2x.MemoryRecord(source="foo", trans="bar"),
-                    2 : model_2x.MemoryRecord(source="spam", trans="eggs")}
+        mrecords = self.records({1: Py2Record({b"source": "foo", b"trans": "bar"}),
+                                 2: Py2Record({b"source": "spam", b"trans": "eggs"})})  # fmt: skip
+        assert mrecords[("foo", "bar")].source == "foo"
+        assert mrecords[("spam", "eggs")].trans == "eggs"
 
-        mrecords = dict((model_2x.MAKE_KEY(r), r) for r in dataloader.massage_records(records))
-
-        key1 = model_2x.MAKE_KEY(records[1])
-        assert mrecords[key1].source == "foo", mrecords[key1].source
-        key2 = model_2x.MAKE_KEY(records[2])
-        assert mrecords[key2].trans == "eggs", mrecords[key2].trans
-
-@pytest.mark.legacy_port  # step 06: repairs of 2.x pickled memories
-class TestMassageMemories(unittest.TestCase):
+class TestMassageMemories:
+    """2.x ``dataloader.massage_memories`` (step 06: ``legacy_import.parse_pickled``)."""
 
     def test_records(self):
-        records = { 1 : model_2x.MemoryRecord(source="foo", trans="bar"),
-                    2 : model_2x.MemoryRecord(source="spam", trans="eggs")}
-        memories = { 1 : model_2x.TranslationMemory(dict(records=records,
-                                                      name="test_dicts",
-                                                      id=1))}
+        records = {1: Py2Record({b"source": "foo", b"trans": "bar"}), 2: Py2Record({b"source": "spam", b"trans": "eggs"})}
+        loaded = legacy_import.loads(dumps2({b"memories": {1: {b"records": records, b"name": "test_dicts", b"id": 1}}}))
+        mem = legacy_import.parse_pickled(loaded).memories[0]
+        assert [(r["source"], r["trans"]) for r in mem["records"]] == [("foo", "bar"), ("spam", "eggs")]
 
-        dataloader.massage_memories(memories)
-
-        key1 = model_2x.MAKE_KEY(records[1])
-        key2 = model_2x.MAKE_KEY(records[2])
-        assert memories[1].mem["records"][key1].source == "foo", records
-        assert memories[1].mem["records"][key2].trans == "eggs", records
-
-@pytest.mark.legacy_port  # step 06: the 2.x SQLAlchemy legacy.Memory class
 class TestMemory(unittest.TestCase):
-    def test_created(self):
-        mem = model_2x.Memory("TestMemory", "m", created_on="2008/03/13 09:41:45")
-        t = mem.created_on
+    """2.x ``legacy.Memory`` (the SQLAlchemy row class) is gone; ``legacy_import.memory_from_2x``
+    maps its rows (step 06). Times become UTC."""
 
-        assert t.year == 2008, t
-        assert t.month == 3, t
-        assert t.day == 13, t
-        assert t.hour == 9, t
-        assert t.minute == 41, t
-        assert t.second == 45, t
+    def test_created(self):
+        mem = legacy_import.memory_from_2x(dict(id=1, name="TestMemory", memtype="m", created_on="2008/03/13 09:41:45"))
+        assert mem.created_on == _local(2008, 3, 13, 9, 41, 45), mem.created_on
 
     def test_records_empty(self):
-        mem = model_2x.Memory("TestMemory", "m", created_on="2008/03/13 09:41:45")
-        assert mem.records == [], mem.records
+        data = legacy_import.parse_pickled({"memories": {1: {"name": "TestMemory", "memtype": "m"}}})
+        assert data.memories[0]["records"] == []
 
-@pytest.mark.legacy_port  # step 06: 2.x "YYYY/MM/DD hh:mm:ss" date strings
 class TestModelParsing(unittest.TestCase):
+    """2.x ``parse_time`` (step 06: ``legacy_import.legacy_time``). No time stays no time; 2.x
+    used the current time."""
+
     def test_parse_time_none(self):
-        t = model_2x.parse_time(None)
-        year = str(time.localtime()[0])
-        assert str(t).startswith(year), t
+        assert legacy_import.legacy_time(None) is None
 
     def test_parse_time_str(self):
-        t = model_2x.parse_time("2008/01/01 12:12:12")
-        assert t.year == 2008, t
-        assert t.month == 1, t
-        assert t.day == 1, t
-        assert t.hour == 12, t
-        assert t.minute == 12, t
-        assert t.second == 12, t
-
+        t = legacy_import.legacy_time("2008/01/01 12:12:12")
+        assert t == _local(2008, 1, 1, 12, 12, 12), t
 
 class TestUpdateRecValues:
     """2.x ``MemoryRecord.update``, now ``Store.update_record``."""
@@ -404,33 +371,26 @@ class TestUpdateRecValues:
         assert _cmp(self.store, rec)[0] == "spam", rec
         assert rec.reliability == 9, rec
 
-@pytest.mark.legacy_port  # step 06: the 2.x SQLAlchemy legacy.Record class
 class TestRecord(unittest.TestCase):
+    """2.x ``legacy.Record`` rows (step 06: ``legacy_import.record_from_2x``)."""
+
     def test_created(self):
-        rec = model_2x.Record("spam", "egg", date_created="2008/03/13 09:41:45")
-
-        t = rec.date_created
-
-        assert t.year == 2008, t
-        assert t.month == 3, t
-        assert t.day == 13, t
-        assert t.hour == 9, t
-        assert t.minute == 41, t
-        assert t.second == 45, t
+        rec = legacy_import.record_from_2x(dict(source="spam", trans="egg", date_created="2008/03/13 09:41:45"), 1)
+        assert rec.date_created == _local(2008, 3, 13, 9, 41, 45), rec.date_created
 
     def test_validated_true(self):
-        rec = model_2x.Record("spam", "egg", validated="true")
+        rec = legacy_import.record_from_2x(dict(source="spam", trans="egg", validated="true"), 1)
         assert rec.validated == True, rec.validated
 
     def test_validated_false(self):
-        rec = model_2x.Record("spam", "egg", validated="false")
+        rec = legacy_import.record_from_2x(dict(source="spam", trans="egg", validated="false"), 1)
         assert rec.validated == False, rec.validated
 
     def test_validated_zero(self):
-        rec = model_2x.Record("spam", "egg", validated=0)
+        rec = legacy_import.record_from_2x(dict(source="spam", trans="egg", validated=0), 1)
         assert rec.validated == False, rec.validated
 
     def test_extra_key(self):
-        rec = model_2x.Record("spam", "egg", foo="bar")
+        rec = legacy_import.record_from_2x(dict(source="spam", trans="egg", foo="bar"), 1)
         assert rec.source == "spam"
         assert rec.trans == "egg"
