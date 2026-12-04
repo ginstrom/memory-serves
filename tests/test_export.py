@@ -241,3 +241,25 @@ def test_file_names_cannot_escape_the_archive(store):
     store.create_memory({"name": "..\\..\\evil/x", "memtype": "m"})
     (name,) = zipfile.ZipFile(io.BytesIO(export.all_zip(store))).namelist()
     assert "/" not in name and "\\" not in name and not name.startswith("..")
+
+
+# ---------------------------------------------------------------------------- file times
+
+
+@pytest.mark.parametrize("when", [utc(1969, 7, 20, 20, 17, 40), utc(1970, 1, 2, 3, 4, 5), utc(2026, 6, 1, 12, 0, 0)])
+def test_file_times_round_trip_through_the_felix_reader_in_the_same_zone(when, monkeypatch):
+    """Written in local time and read back as local time. Where the platform has no local zone for
+    the date (Windows, before 1970) both sides keep it as UTC, so it still round-trips exactly."""
+    monkeypatch.undo()  # the real local-time conversion, as a server uses
+    assert mem_parser.parse_felix_time(export.to_date(when)) == when
+
+
+def test_a_time_the_platform_cannot_convert_is_written_as_utc(monkeypatch):
+    def refuse(self, tz=None):
+        raise OSError(22, "Invalid argument")
+
+    class Unconvertible(datetime):
+        astimezone = refuse
+
+    monkeypatch.undo()
+    assert export.to_date(Unconvertible(1969, 7, 20, 20, 17, 40, tzinfo=UTC)) == "1969/07/20 20:17:40"
