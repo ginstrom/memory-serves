@@ -579,16 +579,30 @@ class Store:
         assignments = ", ".join(f"{name} = ?" for name in values)
         con.execute(f"UPDATE records SET {assignments} WHERE id = ?", [*map(_enc, values.values()), record_id])
 
-    def upsert_record(self, memory_id: int, fields: dict) -> tuple[Record, bool]:
-        """Add a record, or update the one with the same key. Returns ``(record, created)``."""
+    def upsert_record(
+        self, memory_id: int, fields: dict, *, allow_update: bool = True, new_defaults: Mapping | None = None
+    ) -> tuple[Record, bool]:
+        """Add a record, or update the one with the same key. Returns ``(record, created)``.
+
+        Extra to C2 (step 07): with ``allow_update=False`` an existing key raises
+        ``KeyConflict`` and nothing changes (checked in the write transaction).
+        ``new_defaults`` are fields used only when a new record is created and ``fields``
+        doesn't set them (the API's ``created_by``).
+        """
         values = _record_values(fields)
         source, trans = values.get("source", ""), values.get("trans", "")
         _check_key(source, trans)
+        defaults = _record_values(new_defaults or {})
 
         def upsert(con):
             if not con.execute("SELECT 1 FROM memories WHERE id = ?", (memory_id,)).fetchone():
                 raise NotFound(f"memory {memory_id}")
             existing = self._find_key(con, memory_id, source, trans)
+            if existing is not None and not allow_update:
+                raise KeyConflict(f"record {existing} already has that key")
+            if existing is None:
+                for name, value in defaults.items():
+                    values.setdefault(name, value)
             if existing is not None:
                 values.setdefault("last_modified", format_time(utc_now()))
                 self._set_record(con, existing, values)

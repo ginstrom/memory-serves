@@ -877,3 +877,27 @@ def test_an_acknowledged_write_survives_a_hard_kill(tmp_path):
     final = Store.open(path)
     assert final.memory_size(memory.id) == 20
     final.close()
+
+
+# ---------------------------------------------------------------------------- upsert options (step 07)
+
+
+def test_upsert_without_allow_update_refuses_an_existing_key_and_changes_nothing(store, mem):
+    rec = add(store, mem.id, "spam", "egg", reliability=1)
+    with pytest.raises(KeyConflict):
+        store.upsert_record(mem.id, {"source": "spam", "trans": "egg", "reliability": 9}, allow_update=False)
+    assert store.get_record(mem.id, rec.id).reliability == 1
+    new, created = store.upsert_record(mem.id, {"source": "ham", "trans": "egg"}, allow_update=False)
+    assert created and new.source == "ham"
+
+
+def test_upsert_new_defaults_apply_only_to_a_new_record(store, mem):
+    rec = add(store, mem.id, "spam", "egg", created_by="ryan")
+    same, created = store.upsert_record(mem.id, {"source": "spam", "trans": "egg"}, new_defaults={"created_by": "sam"})
+    assert not created and same.created_by == "ryan"
+    new, created = store.upsert_record(mem.id, {"source": "ham", "trans": "egg"}, new_defaults={"created_by": "sam"})
+    assert created and new.created_by == "sam"
+    given, _ = store.upsert_record(
+        mem.id, {"source": "jam", "trans": "egg", "created_by": "kim"}, new_defaults={"created_by": "sam"}
+    )
+    assert given.created_by == "kim" and rec.id != new.id

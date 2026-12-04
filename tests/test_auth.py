@@ -724,3 +724,24 @@ def test_auth_does_not_import_cherrypy():
     """Mapping errors to HTTP responses is steps 05 and 07's; auth stays framework-free."""
     source = Path(auth.__file__).read_text(encoding="utf-8")
     assert not re.search(r"^\s*(import|from)\s+cherrypy", source, re.MULTILINE)
+
+
+# ---------------------------------------------------------------------------- authenticate (step 07)
+
+
+def test_authenticate_returns_the_user_and_rehashes_md5(store):
+    user = store.create_user("old", "user", "md5$37b51d194a7513e45b56f6524f2d51f2")  # "bar"
+    assert auth.authenticate(store, "old", "bar").id == user.id
+    assert verify_password("bar", store.get_user(user.id).password_hash) == (True, False)
+
+
+def test_authenticate_fails_alike_for_unknown_names_and_wrong_passwords(store, monkeypatch):
+    store.create_user("ann", "user", auth.hash_password("right"))
+    store.create_user("old", "user", "md5$37b51d194a7513e45b56f6524f2d51f2")
+    schemes = []
+    real = auth.verify_password
+    monkeypatch.setattr(auth, "verify_password", lambda pw, stored: schemes.append(stored[:6]) or real(pw, stored))
+    for name, password in (("nobody", "x"), ("ann", "wrong"), ("old", "wrong"), ("", "x")):
+        schemes.clear()
+        assert auth.authenticate(store, name, password) is None
+        assert "scrypt" in schemes, name

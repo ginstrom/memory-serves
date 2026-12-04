@@ -12,7 +12,6 @@ Changes from 2.x:
 """
 
 import logging
-import secrets
 
 import cherrypy
 
@@ -27,17 +26,6 @@ logger = logging.getLogger(__name__)
 
 LOGIN_FAILED = "User name or password incorrect."
 LOG_TAIL_BYTES = 256 * 1024
-
-_dummy_hash: str | None = None
-
-
-def dummy_hash() -> str:
-    """A scrypt hash of a random password, checked when the user name is unknown."""
-    global _dummy_hash
-    if _dummy_hash is None:
-        _dummy_hash = auth.hash_password(secrets.token_urlsafe(16))
-    return _dummy_hash
-
 
 def require_post() -> None:
     if cherrypy.request.method != "POST":
@@ -299,19 +287,11 @@ class Users:
     def submitlogin(self, next="/", name="", password="", **_ignored):
         require_post()
         next_url = ctx.safe_next(next)
-        user = self.store.get_user_by_name(name) if name else None
-        stored = user.password_hash if user else None
-        # Every path does one scrypt check, so timing doesn't tell an unknown name or a fast
-        # imported ``md5$`` hash from a current one: unknown names and non-scrypt hashes are
-        # also checked against a dummy scrypt hash.
-        if stored is None or not stored.startswith("scrypt$"):
-            auth.verify_password(password, dummy_hash())
-        ok, needs_rehash = auth.verify_password(password, stored) if stored else (False, False)
-        if user is None or not ok:
+        # One scrypt check on every path, and an old hash is upgraded (auth.authenticate).
+        user = auth.authenticate(self.store, name, password)
+        if user is None:
             ctx.feedback_error(LOGIN_FAILED)
             raise cherrypy.HTTPRedirect(ctx.login_url(next_url), 303)
-        if needs_rehash:
-            self.store.update_user(user.id, {"password_hash": auth.hash_password(password)})
         ctx.log_in(user)
         ctx.log_info(self.state, f"User '{user.name}' logged in")
         ctx.feedback_success(f"Welcome, {user.name}.")

@@ -25,6 +25,7 @@ __all__ = [
     "TokenStore",
     "Unauthenticated",
     "attribute_user",
+    "authenticate",
     "default_privileges",
     "has_priv",
     "hash_password",
@@ -146,6 +147,37 @@ def verify_password(pw: str, stored: str) -> tuple[bool, bool]:
         current = (n, r, p, len(salt), len(key)) == (_SCRYPT_N, _SCRYPT_R, _SCRYPT_P, _SALT_BYTES, _KEY_BYTES)
         return ok, ok and not current
     return False, False
+
+
+_dummy_hash: str | None = None
+
+
+def dummy_hash() -> str:
+    """A scrypt hash of a random password, made once: checked when a login can't check a real
+    scrypt hash, so every login does the same scrypt work."""
+    global _dummy_hash
+    if _dummy_hash is None:
+        _dummy_hash = hash_password(secrets.token_urlsafe(16))
+    return _dummy_hash
+
+
+def authenticate(store, name: str, password: str) -> User | None:
+    """The user if ``name`` and ``password`` match, else None (web and API logins).
+
+    Every call does one scrypt check: unknown names and non-scrypt (``md5$``) hashes are also
+    checked against ``dummy_hash()``, so timing doesn't tell which names exist. A match whose
+    hash is old (``md5$`` or old scrypt parameters) is rehashed and stored before returning.
+    """
+    user = store.get_user_by_name(name) if name else None
+    stored = user.password_hash if user is not None else None
+    if stored is None or not stored.startswith("scrypt$"):
+        verify_password(password, dummy_hash())
+    ok, needs_rehash = verify_password(password, stored) if stored else (False, False)
+    if user is None or not ok:
+        return None
+    if needs_rehash:
+        user = store.update_user(user.id, {"password_hash": hash_password(password)})
+    return user
 
 
 # ------------------------------------------------------------------------ tokens
