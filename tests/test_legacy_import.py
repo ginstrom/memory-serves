@@ -867,14 +867,65 @@ def test_api_guard_in_import_failed_mode(tmp_path):
     assert client.get("/api/v1/memories").status == 200
 
 
+def api_call(client, method, path, body=None, token=None):
+    import json
+
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    data = json.dumps(body).encode("utf-8") if body is not None else b""
+    response = client.request(method, path, headers=headers, json_body=data)
+    response.json = json.loads(response.body) if response.body else None
+    return response
+
+
+IMPORT_FAILED_BODY = {"error": {"code": "internal", "message": "Memory Serves could not import Memory Serves 2.x data. See the server log."}}
+
+
 def test_api_in_import_failed_mode_over_http(tmp_path, clients):
+    """C5/C8 on the real /api mount: every /api/v1 path but GET (or HEAD) /info is a JSON 500,
+    unknown paths and wrong methods included (the check runs before routing)."""
+    from memoryserves import api_v1, app
+
+    assert api_v1.IMPORT_FAILED == app.IMPORT_FAILED_MESSAGE
     client = clients(write_corrupt(tmp_path / "data"))
-    if "/api" not in client.tree.apps:
-        pytest.skip("step 07 has not mounted /api yet; test_api_guard_in_import_failed_mode covers the check")
-    assert client.get("/api/v1/info").status == 200
-    response = client.get("/api/v1/memories")
-    assert response.status == 500
-    assert "could not import Memory Serves 2.x data" in response.text
+    assert "/api" in client.tree.apps
+    assert api_call(client, "GET", "/api/v1/info").status == 200
+    assert client.request("HEAD", "/api/v1/info").status == 200
+    for method, path in (("GET", "/api/v1/memories"), ("POST", "/api/v1/login"), ("POST", "/api/v1/info"),
+                         ("GET", "/api/v1/nope"), ("DELETE", "/api/v1/memories/1")):  # fmt: skip
+        response = api_call(client, method, path, {} if method == "POST" else None)
+        assert response.status == 500, (method, path)
+        assert response.header("Content-Type").startswith("application/json"), path
+        assert response.json == IMPORT_FAILED_BODY, path
+    assert client.get("/").status == 503  # the web pages keep their own page
+
+
+def test_api_follows_the_store_swapped_in_by_a_retry(tmp_path, clients):
+    """import-failed -> Retry import (web) -> the API serves the imported store, no restart."""
+    client = clients(write_corrupt(tmp_path / "data"))
+    assert api_call(client, "GET", "/api/v1/memories").status == 500
+    write_2x(client.state.data_folder)
+    assert retry(client).status == 303
+    login = api_call(client, "POST", "/api/v1/login", {"username": "admin", "password": PASSWORDS["admin"]})
+    assert login.status == 200, login.json
+    token = login.json["token"]
+    memories = api_call(client, "GET", "/api/v1/memories", token=token)
+    assert memories.status == 200
+    assert sorted(m["name"] for m in memories.json["memories"]) == ["Byte name", "Glossary", "日本語 TM"]
+    record = api_call(client, "GET", "/api/v1/memories/1/records/1", token=token)
+    assert (record.status, record.json["source"]) == (200, "日本語のテキスト")
+
+
+def test_api_follows_the_store_swapped_in_by_an_admin_import(tmp_path, clients):
+    """A running empty store replaced by the import: tokens and data come from the new store."""
+    folder = tmp_path / "data"
+    client = clients(folder.mkdir() or folder)
+    assert api_call(client, "GET", "/api/v1/info").status == 200
+    write_2x(folder)
+    assert retry(client).status == 303
+    assert api_call(client, "POST", "/api/v1/login", {"username": "admin", "password": PASSWORDS["admin"]}).status == 200
+    token = api_call(client, "POST", "/api/v1/login", {"username": "admin", "password": PASSWORDS["admin"]}).json["token"]
+    response = api_call(client, "GET", "/api/v1/memories", token=token)
+    assert (response.status, len(response.json["memories"])) == (200, 3)
 
 
 # ---------------------------------------------------------------------------- CLI import-legacy

@@ -6,8 +6,9 @@ every v1 route (routing table ``ROUTES``, auth, the import-failed check, error m
 other ``/api/`` path gets 410. Nothing under ``/api/`` returns HTML, sets a cookie or reads a
 session: API auth is the ``Authorization: Bearer`` token alone.
 
-Import-failed mode (C8): while ``state.store`` is None, every v1 path but ``GET /info`` returns
-500 with ``IMPORT_FAILED``.
+Import-failed mode (C8): while ``state.store`` is None, every v1 path but ``GET``/``HEAD /info``
+returns 500 with ``IMPORT_FAILED``, unknown paths and wrong methods included: ``dispatch`` asks
+step 06's ``app.import_failed_api_error`` before routing.
 """
 
 import json
@@ -540,12 +541,13 @@ def dispatch(state, path: str, params: dict) -> bytes:
     """Handle one request under ``/api/v1``: the single entry point of every v1 route."""
     request = cherrypy.serving.request
     try:
+        from memoryserves.app import import_failed_api_error  # app imports this module
+
+        failed = import_failed_api_error(state, request.method, "/api/v1" + path)  # C8, step 06
+        if failed is not None:
+            status, body = failed
+            raise ApiError(status, body["error"]["code"], body["error"]["message"])
         handler, ids = route(request.method, path)
-        # C8 import-failed mode. STEP 06 HOOK: when step 06 lands, the second to land makes this
-        # call 06's check (``app.import_failed_api_error()``) here, keeping GET /info exempt;
-        # tests/test_api_v1.py::test_import_failed_mode pins the response.
-        if state.store is None and handler is not info:
-            raise ApiError(500, "internal", IMPORT_FAILED)
         user = token = None
         if handler is not info:
             token = _bearer_token()

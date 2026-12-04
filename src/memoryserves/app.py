@@ -281,7 +281,9 @@ def import_failed_api_error(state: AppState, method: str, path: str) -> tuple[in
 
 
 def _import_failed_api_tool(state: AppState) -> None:
-    """Tool body (``before_handler``) for step 07's ``/api/v1``: ``tools.ms_import_failed``."""
+    """Tool body (``before_handler``): ``tools.ms_import_failed``, the same check as a CherryPy
+    tool for a JSON app mounted on its own. ``/api/v1`` doesn't use it: ``api_v1.dispatch`` calls
+    ``import_failed_api_error`` directly, so the check is in its single entry point."""
     request = cherrypy.serving.request
     error = import_failed_api_error(state, request.method, request.script_name + request.path_info)
     if error is None:
