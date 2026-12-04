@@ -67,9 +67,19 @@ role stored); `data_folder` naming a folder that doesn't exist. `v2-pickle-onetr
 with `one_trans_per_source` on, so its records are keyed by source.
 
 **Status: not made yet.** The tests that need these folders skip and name the missing files.
-They are generated once on the Felix test VM, where Python 2.7.18 is installed (the maintainer
-OKed the python.org download for that). The exact commands and their output go here:
+They are generated once on the Felix test VM with Python 2.7.18 (the maintainer OKed the
+python.org download for that):
+
+1. Into the VM's read-only share folder `ms06\` put `python-2.7.18.amd64.msi`,
+   `make_v2_pickles.py`, `make_v2_pickles.cmd`, and the top-level `.py` files of
+   `legacy/MemoryServes/` as `MemoryServes\*.py`.
+2. In the VM, from an elevated Command Prompt: `\\VBOXSVR\share\ms06\make_v2_pickles.cmd`. It
+   installs Python 2.7 to `C:\Python27` if needed, runs the generator in `C:\ms06`, and copies
+   the output folders and the console log to `\\VBOXSVR\results\ms06-out`.
+3. On the host, copy `v2-pickle/` and `v2-pickle-onetrans/` from the results share into this
+   folder, run `python -m pytest tests/test_legacy_import.py` (the skips must become passes),
+   and record the console log below.
 
 ```
-(to be filled in by the VM session)
+(to be filled in after the VM run)
 ```
