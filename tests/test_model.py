@@ -88,3 +88,42 @@ def test_dataclass_fields_follow_c2():
     }
     for cls, expected in names.items():
         assert list(cls.__dataclass_fields__) == expected, cls.__name__
+
+
+# ---------------------------------------------------------------------------- dates at the edges (step 07 review r2)
+
+EDGE_TEXTS = ["0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00"]
+
+
+@pytest.mark.parametrize("text", EDGE_TEXTS)
+def test_parse_time_outside_years_1_to_9999_in_utc_is_a_value_error(text):
+    with pytest.raises(ValueError, match="out of range"):
+        model.parse_time(text)
+
+
+def test_to_utc_outside_years_1_to_9999_is_a_value_error():
+    with pytest.raises(ValueError, match="out of range"):
+        model.to_utc(datetime(1, 1, 1, tzinfo=timezone(timedelta(hours=1))))
+    assert model.parse_time("0001-01-01T00:00:00Z").year == 1
+    assert model.parse_time("9999-12-31T23:59:59Z").year == 9999
+
+
+@pytest.mark.parametrize("text", ["0001/01/01 00:00:00", "9999/12/31 23:59:59", "0001/01/01", "1969/07/20 20:17:40"])
+def test_a_felix_file_time_at_the_edges_never_raises(text):
+    # Local time near year 1 or 9999 can fall outside the range in UTC, and Windows cannot give
+    # the local zone before 1970; the time is kept (as UTC at worst), not an error or lost.
+    from memoryserves.web.mem_parser import parse_felix_time
+
+    result = parse_felix_time(text)
+    assert result is not None and result.utcoffset() == timedelta(0)
+    assert abs(result.replace(tzinfo=None) - datetime.fromisoformat(text.replace("/", "-"))) <= timedelta(days=1)
+
+
+@pytest.mark.parametrize(
+    "when",
+    [datetime(1, 1, 1, tzinfo=UTC), datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC), datetime(1969, 7, 20, tzinfo=UTC)],
+)
+def test_a_download_time_at_the_edges_never_raises(when):
+    from memoryserves.web.downloads import to_date
+
+    assert len(to_date(when)) == len("2026/11/30 08:00:00")

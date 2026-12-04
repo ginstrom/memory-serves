@@ -83,9 +83,15 @@ def parse_felix_time(text: str | None) -> datetime | None:
         return None
     for fmt in ("%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d"):
         try:
-            return datetime.strptime(text.strip(), fmt).astimezone().astimezone(UTC).replace(microsecond=0)
+            when = datetime.strptime(text.strip(), fmt)
         except ValueError:
             continue
+        try:
+            return when.astimezone().astimezone(UTC).replace(microsecond=0)
+        except (OverflowError, OSError):
+            # Local time is unknown here (Windows: before 1970; anywhere: near year 1 or 9999),
+            # so take the time as UTC rather than lose it.
+            return when.replace(tzinfo=UTC, microsecond=0)
     return None
 
 

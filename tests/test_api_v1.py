@@ -709,3 +709,21 @@ def test_a_chunked_body_is_400(api, mem):
                         headers={"Transfer-Encoding": "chunked"})  # fmt: skip
     assert response.status == 400
     assert "Content-Length" in response.json["error"]["message"]
+
+
+@pytest.mark.parametrize("text", ["0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00"])
+@pytest.mark.parametrize("field", ["date_created", "last_modified"])
+def test_record_times_outside_years_1_to_9999_in_utc_are_400(api, store, mem, field, text):
+    response = api.call("POST", f"{V1}/memories/{mem.id}/records", {"source": "a", "trans": "b", field: text})
+    assert response.status == 400 and field in response.json["error"]["message"]
+    rec = add(store, mem.id, "c", "d")
+    assert api.call("PUT", f"{V1}/memories/{mem.id}/records/{rec.id}", {field: text}).status == 400
+
+
+@pytest.mark.parametrize("text", ["0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00"])
+@pytest.mark.parametrize("field", ["created_on", "modified_on"])
+def test_memory_times_outside_years_1_to_9999_in_utc_are_400(api, users, mem, field, text):
+    api.login("admin", ADMIN_PW)
+    response = api.call("POST", f"{V1}/memories", {"name": "n", "memtype": "m", field: text})
+    assert response.status == 400 and field in response.json["error"]["message"]
+    assert api.call("PATCH", f"{V1}/memories/{mem.id}", {field: text}).status == 400

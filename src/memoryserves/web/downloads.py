@@ -31,7 +31,11 @@ def cdata(text: str) -> str:
 def to_date(when: datetime | None) -> str:
     """A Felix file time: local time, ``YYYY/MM/DD hh:mm:ss``."""
     when = when or utc_now()
-    return when.astimezone().strftime("%Y/%m/%d %H:%M:%S")
+    try:
+        when = when.astimezone()
+    except (OverflowError, OSError):  # local time unknown (Windows: before 1970; near year 1 or 9999)
+        pass  # keep the stored zone (UTC)
+    return when.strftime("%Y/%m/%d %H:%M:%S")
 
 
 def _esc(text) -> str:

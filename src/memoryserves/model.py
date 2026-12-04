@@ -82,7 +82,15 @@ def to_utc(value: datetime | str | None) -> datetime | None:
         raise ValueError(f"not a time: {value!r}")  # noqa: TRY004 - callers map ValueError to 400
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"naive datetime (no time zone): {value!r}")
-    return value.astimezone(UTC)
+    return _in_utc(value)
+
+
+def _in_utc(value: datetime) -> datetime:
+    """``value`` in UTC; ValueError (not OverflowError) if that falls outside years 1-9999."""
+    try:
+        return value.astimezone(UTC)
+    except OverflowError as exc:
+        raise ValueError(f"time out of range in UTC (years 1-9999): {value.isoformat()}") from exc
 
 
 def format_time(value: datetime | None) -> str | None:
@@ -103,7 +111,7 @@ def parse_time(text: str | None) -> datetime | None:
         raise ValueError(f"not an ISO 8601 time: {text!r}") from exc
     if when.tzinfo is None:
         raise ValueError(f"ISO 8601 time without a zone: {text!r}")
-    return when.astimezone(UTC)
+    return _in_utc(when)
 
 
 # ---------------------------------------------------------------------------- record keys
