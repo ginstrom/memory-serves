@@ -1015,7 +1015,7 @@ def test_the_import_log_has_one_summary_of_the_repairs(tmp_path, opened):
     summaries = [e.message for e in store.list_log() if e.message.startswith(SUMMARY)]
     assert summaries == [
         (f"{SUMMARY} 1 record without a source or translation skipped, 1 record with a repeated key skipped, "
-         "1 record id replaced, 1 memory renamed, 1 memory type changed, 0 users skipped, 1 user role changed.")
+         "0 records without a memory skipped, 1 record id replaced, 1 memory renamed, 1 memory type changed, 0 users skipped, 1 user role changed.")
     ]
     assert sum("has the same key" in e.message for e in store.list_log()) == 1  # per-item entries stay
 
@@ -1217,3 +1217,30 @@ def test_admin_import_names_every_folder_it_searched(places, clients):
     client = clients(data)
     response = retry(client)
     assert f"No Memory Serves 2.x data found in {data}, {program_data} or {local}." in client.get(response.location).text
+
+
+def test_data_db_records_without_a_memory_are_counted_and_logged(tmp_path, opened):
+    folder = committed("v2-data-db", tmp_path)
+    legacy_import.run(folder, tmp_path / "memoryserves.db")
+    messages = [e.message for e in opened(tmp_path / "memoryserves.db").list_log()]
+    assert "record 10 names memory 99, which doesn't exist; skipped" in messages
+    summary = next(m for m in messages if m.startswith(SUMMARY))
+    assert "1 record without a memory skipped" in summary
+
+
+@pytest.mark.parametrize("header", ["", "  ", ":8765", "[]:8765"])
+def test_an_empty_host_name_is_not_local(header):
+    from memoryserves.web import import_failed
+
+    assert not import_failed.is_local_host(import_failed.host_name(header), "")
+    assert not import_failed.is_local_host(import_failed.host_name(header), "127.0.0.1")
+
+
+def test_loopback_trust_refuses_an_empty_host_header(tmp_path, clients):
+    client = clients(write_corrupt(tmp_path / "data"))
+    client.state.host = ""
+    token = client.get("/").csrf_token()
+    write_2x(client.state.data_folder)
+    response = client.post("/admin/importlegacy", {"csrf_token": token}, headers={"Host": ""})
+    assert response.status == 403
+    assert client.state.store is None

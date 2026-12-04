@@ -272,6 +272,7 @@ class LegacyData:
     memories: list[dict] = field(default_factory=list)  # each with "id" and "records" (a list of dicts)
     users: list[dict] = field(default_factory=list)
     log: list[dict] = field(default_factory=list)
+    orphans: list[dict] = field(default_factory=list)  # data.db records naming a memory that doesn't exist
     next_id: int = 0  # data.pk: the next record id 2.x would have given (it never reused one)
 
 
@@ -332,20 +333,16 @@ def read_sqlite(path: Path) -> LegacyData:
             mem["records"] = []
             by_id[mem["id"]] = mem
             result.memories.append(mem)
-        orphans = []
         for rec in rows("records"):
             mem = by_id.get(rec.get("memory_id"))
             if mem is None:
-                orphans.append(rec)
+                result.orphans.append(rec)
             else:
                 mem["records"].append(rec)
         result.users = rows("users")
         result.log = rows("log")
     finally:
         con.close()
-    for rec in orphans:
-        logger.warning("Legacy import: record %s names memory %s, which doesn't exist; skipped",
-                       rec.get("id"), rec.get("memory_id"))  # fmt: skip
     return result
 
 
@@ -410,6 +407,7 @@ def _int(value, default: int = 0) -> int:
 REPAIRS = {
     "empty": ("record without a source or translation skipped", "records without a source or translation skipped"),
     "duplicate": ("record with a repeated key skipped", "records with a repeated key skipped"),
+    "orphan": ("record without a memory skipped", "records without a memory skipped"),
     "record_id": ("record id replaced", "record ids replaced"),
     "memory_name": ("memory renamed", "memories renamed"),
     "memtype": ("memory type changed", "memory types changed"),
@@ -469,6 +467,8 @@ class _Mapper:
     def records(self, data: LegacyData) -> list[Record]:
         """Every record with a valid key; ids repaired; one per key (the latest modified)."""
         records = []
+        for rec in data.orphans:
+            self.note("orphan", f"record {rec.get('id')} names memory {rec.get('memory_id')}, which doesn't exist; skipped")
         for mem in data.memories:
             for raw in mem["records"]:
                 rec = self.record(raw, int(mem["id"]))

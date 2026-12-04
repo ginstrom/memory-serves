@@ -42,6 +42,8 @@ def host_name(header: str) -> str:
 
 
 def is_local_host(name: str, configured: str) -> bool:
+    if not name:  # no Host, or only a port: not a name of this computer
+        return False
     if name in LOOPBACK_NAMES or name.endswith(".localhost") or name == configured.strip().lower():
         return True
     try:
