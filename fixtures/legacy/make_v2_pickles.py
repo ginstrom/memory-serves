@@ -140,7 +140,9 @@ def fill_data(model, one_trans):
                        context=u"ctx", reliability=7, validated=True, ref_count=3)
     rec2 = make_record(model, 2, 1, u"\uff8a\uff9d\uff76\uff78 and \uff26\uff35\uff2c\uff2c", u"half and full",
                        date_created=T3, last_modified=T3)
-    rec2.context = None  # MemoryRecord.__init__ wouldn't take None; a quirk the importer must handle
+    # No ``context = None`` here: 2.x's own MemoryRecord.__setstate__ calls __init__, whose
+    # make_unicode(None) raises TypeError, so 2.x could not load a data.pk holding one. The
+    # importer's handling of None is tested on the stand-in pickle only.
     rec3 = make_record(model, 3, 1, u"\U0002000b astral", u"astral \U0002000b", modified_by=u"caf\xe9")
     rec3.created_by = "bytes-user"  # a byte str field
     rec4 = make_record(model, 4, 2, u"spam", u"eggs", reliability=12)
