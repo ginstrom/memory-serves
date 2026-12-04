@@ -70,6 +70,14 @@ def test_the_required_exchanges_are_all_there():
         assert path.stem[3:] == json.loads(path.read_text(encoding="utf-8"))["name"], path.name
 
 
+def test_step_08_added_its_error_exchanges():
+    """C6's list is the minimum; 08 adds the export error cases (JSON), plus ``memory-create``, which
+    makes the memory without languages that ``export-tmx-languages-required`` needs (the seed has none)."""
+    names = [json.loads(path.read_text(encoding="utf-8"))["name"] for path in exchange_files()]
+    assert {"memory-create", "export-unknown-format", "export-tmx-languages-required"} <= set(names)
+    assert names.index("memory-create") < names.index("export-tmx-languages-required")
+
+
 def test_no_two_exchanges_share_a_request():
     """felix-cat's FakeTransport picks the exchange by method, full path and body (headers are
     not compared), so two exchanges with the same request would be ambiguous there."""

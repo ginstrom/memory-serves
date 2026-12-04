@@ -1,0 +1,20 @@
+{
+  "name": "export-tmx-languages-required",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/memories/3/export?format=tmx",
+    "headers": {
+      "Authorization": "Bearer <token>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "languages_required",
+        "message": "The memory has no source and target language codes for TMX. Set its languages, or download the TMX from the web interface."
+      }
+    }
+  }
+}
