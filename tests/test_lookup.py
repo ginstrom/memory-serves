@@ -42,6 +42,8 @@ def brute_search(entries, query, field, min_score):
 
 
 def brute_gloss(entries, query, min_score):
+    # Entries with an empty normalized source never match, even at min_score 0: the documented
+    # rule in docs/api/v1.md (gloss), which lookup.gloss follows.
     q = norm(query)
     if not q:
         return []

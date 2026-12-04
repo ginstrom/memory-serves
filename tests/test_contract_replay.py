@@ -81,6 +81,27 @@ def test_no_two_exchanges_share_a_request():
         seen[key] = path.name
 
 
+ANY_ALLOWED = {"token", "date_created", "last_modified", "created_on", "modified_on"}
+
+
+def wildcards(value, key=None):
+    """The keys under which ``"<any>"`` appears in ``value`` (None for a list item or the root)."""
+    if value == ANY:
+        return [key]
+    if isinstance(value, dict):
+        return [k for name, item in value.items() for k in wildcards(item, name)]
+    if isinstance(value, list):
+        return [k for item in value for k in wildcards(item)]
+    return []
+
+
+def test_any_stands_only_for_tokens_and_server_set_times():
+    for path in exchange_files():
+        body = json.loads(path.read_text(encoding="utf-8"))["response"]["body"]
+        misplaced = [key for key in wildcards(body) if key not in ANY_ALLOWED]
+        assert not misplaced, f"{path.name}: \"<any>\" under {misplaced}"
+
+
 def test_the_matcher_treats_any_as_a_wildcard_at_any_depth():
     assert matches({"a": [ANY, {"b": ANY}]}, {"a": [1, {"b": [2]}]}) == []
     assert matches({"a": 1}, {"a": 1, "b": 2}) != []
