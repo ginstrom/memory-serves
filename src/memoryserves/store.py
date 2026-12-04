@@ -781,9 +781,10 @@ class Store:
                     (int(e["id"]), _enc(e.get("severity") or ""), format_time(e.get("at")),
                      _enc(e.get("message") or ""), _enc(e.get("user") or "")),
                 )
-            if last_record_id > max((int(r["id"]) for r in records), default=0):
-                if not con.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = 'records'", (last_record_id,)).rowcount:
-                    con.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('records', ?)", (last_record_id,))
+            if last_record_id > max((int(r["id"]) for r in records), default=0) and not con.execute(
+                "UPDATE sqlite_sequence SET seq = ? WHERE name = 'records'", (last_record_id,)
+            ).rowcount:
+                con.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('records', ?)", (last_record_id,))
             return None, self._forget_records
 
         self._write(load)
