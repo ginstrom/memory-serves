@@ -393,7 +393,11 @@ def legacy_time(value) -> datetime | None:
             when = when.astimezone()  # naive = this computer's local time
         except (OSError, OverflowError, ValueError):  # before 1970 on Windows
             when = when.replace(tzinfo=_SAFE_LOCAL.astimezone().tzinfo)
-    return when.astimezone(UTC).replace(microsecond=0)
+    try:
+        return when.astimezone(UTC).replace(microsecond=0)
+    except (OSError, OverflowError, ValueError):  # e.g. year 1 east of UTC: before datetime.min in UTC
+        logger.warning("Legacy import: the time %r is outside the range of UTC times; left empty", value)
+        return None
 
 
 def _int(value, default: int = 0) -> int:

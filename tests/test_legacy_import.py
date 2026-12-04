@@ -1244,3 +1244,27 @@ def test_loopback_trust_refuses_an_empty_host_header(tmp_path, clients):
     response = client.post("/admin/importlegacy", {"csrf_token": token}, headers={"Host": ""})
     assert response.status == 403
     assert client.state.store is None
+
+
+@pytest.mark.parametrize("value", [
+    "0001-01-01T00:00:00+09:00", "9999-12-31T23:59:59-09:00",
+    datetime.datetime(1, 1, 1, tzinfo=datetime.timezone(datetime.timedelta(hours=9))),
+    datetime.datetime(9999, 12, 31, 23, 59, 59, tzinfo=datetime.timezone(datetime.timedelta(hours=-9))),
+])  # fmt: skip
+def test_times_outside_the_utc_range_are_left_empty(value, caplog):
+    with caplog.at_level("WARNING"):
+        assert legacy_import.legacy_time(value) is None
+    assert "left empty" in caplog.text
+
+
+@pytest.mark.parametrize("value", ["0001/01/01 00:00:00", datetime.datetime(1, 1, 1), "9999/12/31 23:59:59"])
+def test_naive_extreme_times_never_fail(value):
+    """In a zone east (or west) of UTC these leave the datetime range; either way no exception."""
+    when = legacy_import.legacy_time(value)
+    assert when is None or when.tzinfo is not None
+
+
+def test_a_record_with_an_out_of_range_time_still_imports(tmp_path, opened):
+    data = one_memory(record(1, 1, "a", "b", date_created="0001-01-01T00:00:00+09:00"))
+    _, _, records = imported_records(tmp_path, opened, data)
+    assert records[1].date_created is None
