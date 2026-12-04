@@ -8,6 +8,7 @@ mounted at ``/``; later steps mount their applications next to it (step 07: ``/a
 application gets the same ``AppState``.
 """
 
+import json
 import logging
 import logging.handlers
 import os
@@ -22,7 +23,8 @@ from pathlib import Path
 
 import cherrypy
 
-from memoryserves import __version__, auth, settings
+from memoryserves import __version__, auth, legacy_import, settings
+from memoryserves.legacy_import import ImportReport, LegacyImportError
 from memoryserves.store import Store
 
 logger = logging.getLogger(__name__)
@@ -41,7 +43,11 @@ def _no_quit() -> None:
 
 @dataclass
 class AppState:
-    """What the handlers share. ``store`` is None only in step 06's import-failed mode."""
+    """What the handlers share.
+
+    ``store`` is None only in import-failed mode (C8): the 2.x import failed at startup, and
+    ``import_error`` says why. ``attach_store`` leaves that mode (or swaps in an imported store).
+    """
 
     store: Store | None
     data_folder: Path
@@ -50,10 +56,22 @@ class AppState:
     log_file: Path | None = None
     tokens: auth.TokenStore | None = None
     request_quit: Callable[[], None] = field(default=_no_quit)
+    import_error: str | None = None
+    import_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def __post_init__(self):
         if self.tokens is None and self.store is not None:
             self.tokens = auth.TokenStore(self.store)
+
+    @property
+    def store_path(self) -> Path:
+        return Path(self.data_folder) / STORE_NAME
+
+    def attach_store(self, store: Store) -> None:
+        """Serve ``store`` from now on, with fresh API tokens; leaves import-failed mode."""
+        self.store = store
+        self.tokens = auth.TokenStore(store)
+        self.import_error = None
 
 
 # ---------------------------------------------------------------------------- locations (C9)
@@ -121,13 +139,111 @@ def lan_host() -> str:
         probe.close()
 
 
-# ---------------------------------------------------------------------------- step 06 hook
+# ---------------------------------------------------------------------------- 2.x import (C8)
+
+IMPORT_FAILED_MESSAGE = "Memory Serves could not import Memory Serves 2.x data. See the server log."
+EMPTY_ONLY = "Import is only possible into an empty server."
+IMPORT_TEMP_NAME = "memoryserves-import.db"
 
 
-def run_legacy_import_if_needed(data_folder: Path, store_path: Path):
-    """Import 2.x data on first start (contract C8). Returns an ``ImportReport`` or None."""
-    # STEP 06: call legacy_import.run(data_folder, store_path) when store_path is absent.
-    return
+class ImportRefused(Exception):
+    """The server already has data, so a 2.x import would mix with it."""
+
+
+def run_legacy_import_if_needed(data_folder: Path, store_path: Path) -> ImportReport | None:
+    """Import 2.x data on first start (contract C8): only while ``store_path`` doesn't exist.
+
+    Returns the ``ImportReport``, or None if there was nothing to do. Raises
+    ``LegacyImportError`` if the import failed; ``store_path`` is then still absent.
+    """
+    if Path(store_path).exists():
+        return None
+    report = legacy_import.run(data_folder, store_path)
+    if report is not None:
+        logger.info("%s", report.banner())
+    return report
+
+
+def open_store(data_folder: Path, store_path: Path) -> tuple[Store | None, str | None]:
+    """The store to serve, importing 2.x data on first start.
+
+    Returns ``(store, None)``, or ``(None, error)`` for import-failed mode: the import failed,
+    it is logged with its traceback, and ``store_path`` is not created.
+    """
+    try:
+        run_legacy_import_if_needed(data_folder, store_path)
+    except LegacyImportError as exc:
+        logger.exception("The Memory Serves 2.x data import failed; starting in import-failed mode")
+        return None, str(exc)
+    return Store.open(store_path), None
+
+
+def store_is_empty(store: Store) -> bool:
+    return not store.list_memories() and not store.list_users()
+
+
+def import_into(state: AppState) -> ImportReport | None:
+    """Run the 2.x import for a running server ("Retry import" / "Import 2.x data...").
+
+    In import-failed mode this imports to the store path and leaves the mode (with an empty store
+    if the 2.x data is gone). Otherwise the store must be empty (``ImportRefused``): the import
+    goes to a temporary file, which replaces the empty store. Returns the report, or None when
+    there was no 2.x data (a running store is then left as it was). Raises ``LegacyImportError``.
+    """
+    with state.import_lock:
+        store_path = state.store_path
+        if state.store is None:
+            try:
+                report = run_legacy_import_if_needed(state.data_folder, store_path)
+            except LegacyImportError as exc:
+                logger.exception("Retrying the Memory Serves 2.x data import failed")
+                state.import_error = str(exc)
+                raise
+            state.attach_store(Store.open(store_path))
+            return report
+        if not store_is_empty(state.store):
+            raise ImportRefused(EMPTY_ONLY)
+        temp = store_path.with_name(IMPORT_TEMP_NAME)
+        legacy_import.remove_db(temp)
+        report = legacy_import.run(state.data_folder, temp)
+        if report is None:
+            return None
+        logger.info("%s", report.banner())
+        state.store.close()
+        legacy_import.remove_db(store_path)
+        os.replace(temp, store_path)
+        state.attach_store(Store.open(store_path))
+        return report
+
+
+def import_failed_api_error(state: AppState, method: str, path: str) -> tuple[int, dict] | None:
+    """C5 import-failed mode for the JSON API: ``(500, error body)`` for every ``/api/v1/``
+    path except ``GET /info``; None when the store is there or the path isn't under ``/api/v1/``."""
+    if state.store is not None or not path.startswith("/api/v1/"):
+        return None
+    if method in ("GET", "HEAD") and path.rstrip("/") == "/api/v1/info":
+        return None
+    return 500, {"error": {"code": "internal", "message": IMPORT_FAILED_MESSAGE}}
+
+
+def _import_failed_api_tool(state: AppState) -> None:
+    """Tool body (``before_handler``) for step 07's ``/api/v1``: ``tools.ms_import_failed``."""
+    request = cherrypy.serving.request
+    error = import_failed_api_error(state, request.method, request.script_name + request.path_info)
+    if error is None:
+        return
+    status, body = error
+    response = cherrypy.serving.response
+    response.status = status
+    response.headers["Content-Type"] = "application/json; charset=utf-8"
+    response.body = json.dumps(body).encode("utf-8")
+    request.handler = None
+
+
+def install_tools() -> None:
+    """Register ``tools.ms_import_failed`` (idempotent)."""
+    if not hasattr(cherrypy.tools, "ms_import_failed"):
+        cherrypy.tools.ms_import_failed = cherrypy.Tool("before_handler", _import_failed_api_tool, priority=10)
 
 
 # ---------------------------------------------------------------------------- applications
@@ -135,9 +251,10 @@ def run_legacy_import_if_needed(data_folder: Path, store_path: Path):
 
 def web_config(state: AppState) -> dict:
     """CherryPy configuration of the web UI application."""
-    from memoryserves.web import STATIC_DIR, csrf, error_page
+    from memoryserves.web import STATIC_DIR, csrf, error_page, import_failed
 
     csrf.install_tools()
+    import_failed.install_tools()
 
     def csrf_error() -> bytes:
         return error_page(
@@ -152,6 +269,8 @@ def web_config(state: AppState) -> dict:
             "tools.ms_csrf.on": True,
             "tools.ms_csrf.render_error": csrf_error,
             "tools.ms_cookie_flags.on": True,
+            "tools.ms_import_failed_page.on": True,
+            "tools.ms_import_failed_page.state": state,
             "tools.encode.on": True,
             "tools.encode.encoding": "utf-8",
             "request.show_tracebacks": False,
@@ -162,12 +281,14 @@ def web_config(state: AppState) -> dict:
             "tools.staticdir.dir": str(STATIC_DIR),
             "tools.sessions.on": False,
             "tools.ms_csrf.on": False,
+            "tools.ms_import_failed_page.on": False,
         },
         "/favicon.ico": {
             "tools.staticfile.on": True,
             "tools.staticfile.filename": str(STATIC_DIR / "favicon.ico"),
             "tools.sessions.on": False,
             "tools.ms_csrf.on": False,
+            "tools.ms_import_failed_page.on": False,
         },
     }
 
@@ -237,14 +358,12 @@ def start(data_folder: Path, *, host: str = "0.0.0.0", port: int = DEFAULT_PORT,
     log_dir = log_folder_for(data_folder)
     handler = setup_logging(log_dir)
     store_path = data_folder / STORE_NAME
-    report = run_legacy_import_if_needed(data_folder, store_path)
-    store = Store.open(store_path)
-    if report is not None:  # STEP 06 decides what else happens with the report.
-        logger.info("Imported 2.x data: %s", report)
+    store, import_error = open_store(data_folder, store_path)
 
     state = AppState(
         store=store,
         data_folder=data_folder,
+        import_error=import_error,
         host=display_host or (lan_host() if host in ("0.0.0.0", "") else host),
         port=port,
         log_file=log_dir / LOG_NAME,

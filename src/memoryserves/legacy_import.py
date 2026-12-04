@@ -488,7 +488,8 @@ def privileges_from(user_privs) -> dict[str, dict[str, bool]]:
 # ---------------------------------------------------------------------------- run (C8)
 
 
-def _remove_db(path: Path) -> None:
+def remove_db(path: Path) -> None:
+    """Delete the SQLite file ``path`` and its -wal, -shm and -journal files, if there."""
     for name in (path, Path(f"{path}-wal"), Path(f"{path}-shm"), Path(f"{path}-journal")):
         name.unlink(missing_ok=True)
 
@@ -512,7 +513,7 @@ def run(data_folder: Path, store_path: Path) -> ImportReport | None:
     if store_path.exists():
         raise LegacyImportError(f"{store_path} already exists; the 2.x data was not imported into it")
     importing = store_path.with_suffix(".db.importing")
-    _remove_db(importing)
+    remove_db(importing)
     store = None
     try:
         data = read_pickle(source) if source.name == PICKLE_NAME else read_sqlite(source)
@@ -545,17 +546,17 @@ def run(data_folder: Path, store_path: Path) -> ImportReport | None:
         store.bulk_load(memories, records, users, settings, log)
         store.close()
         store = None
-        if Path(f"{importing}-wal").exists() and Path(f"{importing}-wal").stat().st_size:
+        wal, shm = Path(f"{importing}-wal"), Path(f"{importing}-shm")
+        if wal.exists() and wal.stat().st_size:  # closing the last connection checkpoints it
             raise LegacyImportError(f"{importing} was not checkpointed")
-        _remove_db(Path(f"{importing}-wal"))
-        _remove_db(Path(f"{importing}-shm"))
+        wal.unlink(missing_ok=True)
+        shm.unlink(missing_ok=True)
         os.replace(importing, store_path)
     except Exception as exc:
         if store is not None:
             store.close()
-        _remove_db(importing)
+        remove_db(importing)
         if isinstance(exc, LegacyImportError):
             raise
         raise LegacyImportError(f"Could not import the Memory Serves 2.x data in {source}: {exc}") from exc
-    logger.info("%s", report.banner())
     return report

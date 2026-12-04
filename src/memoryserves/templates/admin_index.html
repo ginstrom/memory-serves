@@ -19,6 +19,11 @@ ${msg}
     <li><a href="/preferences/">Set Preferences</a>
         <p>Set preferences for Memory Serves.</p>
     </li>
+% if can_import_legacy:
+    <li><a href="/admin/importlegacy">Import 2.x data&hellip;</a>
+        <p>Import the data of Memory Serves 2.x into this empty server.</p>
+    </li>
+% endif
 </ul>
 
 </%def>

@@ -1,0 +1,20 @@
+## import_legacy.html: Admin "Import 2.x data..." (contract C8)
+<%inherit file="base.html" />
+
+<%def name="content()">
+
+${msg}
+
+<h1>Import 2.x data&hellip;</h1>
+
+<p>Import the memories, glossaries, users and preferences of Memory Serves 2.x from
+<code>${data_folder}</code> (<code>data.pk</code>, or the older <code>data.db</code>).
+The original files are not changed.</p>
+
+% if empty:
+<p>${post_button(import_path, "Import 2.x data", button_class="button")}</p>
+% else:
+<p>Import is only possible into an empty server.</p>
+% endif
+
+</%def>

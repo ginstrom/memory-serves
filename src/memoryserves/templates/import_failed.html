@@ -1,0 +1,25 @@
+## import_failed.html: every page in import-failed mode (contract C8)
+<%inherit file="base.html" />
+
+<%def name="content()">
+
+${msg}
+
+<h1>Memory Serves 2.x data was not imported</h1>
+
+<div class="error" id="import-error">
+    <p>${summary}</p>
+    <p>${error}</p>
+</div>
+
+<p>The original 2.x files were not changed, and nothing has been stored yet. Fix the problem
+(for example, restore the data file from a backup into <code>${data_folder}</code>), then retry
+the import or restart Memory Serves.</p>
+
+% if can_retry:
+<p>${post_button(import_path, "Retry import", button_class="button")}</p>
+% else:
+<p>To retry the import, open Memory Serves on the computer that runs Memory Serves.</p>
+% endif
+
+</%def>

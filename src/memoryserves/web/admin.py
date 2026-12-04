@@ -16,10 +16,12 @@ import secrets
 
 import cherrypy
 
-from memoryserves import auth
+from memoryserves import app, auth
+from memoryserves.legacy_import import LegacyImportError
 from memoryserves.presentation import render
 from memoryserves.store import KeyConflict
 from memoryserves.web import context as ctx
+from memoryserves.web import error_page, import_failed
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +64,41 @@ class Admin:
     @cherrypy.expose
     @ctx.requires_priv("site_admin")
     def index(self):
-        return render("admin_index.html", ctx.init_context(self.state, title="Memory Serves :: Admin"))
+        context = ctx.init_context(self.state, title="Memory Serves :: Admin")
+        context["can_import_legacy"] = app.store_is_empty(self.state.store)
+        return render("admin_index.html", context)
+
+    @cherrypy.expose
+    def importlegacy(self):
+        """"Import 2.x data..." and "Retry import" (C8): GET shows the page, POST imports.
+
+        Allowed in import-failed mode or into an empty store, from the server computer or for a
+        ``site_admin`` (``import_failed.may_import``); ``app.import_into`` refuses anything else.
+        """
+        state = self.state
+        if not import_failed.may_import(state):
+            cherrypy.response.status = 403
+            return error_page(state, 403, "Only an admin, or a browser on the computer that runs Memory Serves, can import 2.x data.")
+        if cherrypy.request.method != "POST":
+            if state.store is None:
+                return import_failed.page(state, 200)
+            context = ctx.init_context(state, title="Memory Serves :: Import 2.x data", data_folder=str(state.data_folder),
+                                       empty=app.store_is_empty(state.store), import_path=import_failed.IMPORT_PATH)
+            return render("import_legacy.html", context)
+        try:
+            report = app.import_into(state)
+        except app.ImportRefused:
+            ctx.feedback_error(app.EMPTY_ONLY)
+            raise cherrypy.HTTPRedirect(import_failed.IMPORT_PATH, 303) from None
+        except LegacyImportError as exc:
+            ctx.feedback_error(str(exc))
+            raise cherrypy.HTTPRedirect("/", 303) from None
+        if report is None:
+            ctx.feedback_info(f"No Memory Serves 2.x data found in {state.data_folder}.")
+            raise cherrypy.HTTPRedirect(import_failed.IMPORT_PATH, 303)
+        ctx.log_info(state, report.banner())
+        ctx.feedback_success(report.banner())
+        raise cherrypy.HTTPRedirect("/", 303)
 
 
 class Log:

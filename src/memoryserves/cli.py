@@ -1,12 +1,13 @@
 """``memoryserves-cli``: the command line (contract C1).
 
-Subcommands are registered in ``COMMANDS`` by ``add_<name>_command`` functions; steps 06 and 08
-add ``import-legacy`` and ``export`` the same way. This step has:
+Subcommands are registered in ``COMMANDS`` by ``add_<name>_command`` functions; step 08 adds
+``export`` the same way. There are:
 
 - ``serve``: run the server (2.x ``launch_app``). If a Memory Serves already answers on the
   port, open the browser at it instead.
 - ``reset-admin``: replaces 2.x ``ClearUsers.py``. Sets the password of the ``admin`` user
   (creating it if needed), typed at a prompt that doesn't echo, and leaves everything else alone.
+- ``import-legacy <data_folder> [--db <path>]``: import 2.x data into a new store (contract C8).
 """
 
 import argparse
@@ -16,7 +17,8 @@ import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 
-from memoryserves import __version__, app, auth, settings
+from memoryserves import __version__, app, auth, legacy_import, settings
+from memoryserves.legacy_import import LegacyImportError
 from memoryserves.store import Store
 
 ADMIN_NAME = "admin"
@@ -108,7 +110,11 @@ def reset_admin(args: argparse.Namespace) -> int:
     data_folder = app.resolve_data_folder(args.data_folder)
     data_folder.mkdir(parents=True, exist_ok=True)
     store_path = data_folder / app.STORE_NAME
-    app.run_legacy_import_if_needed(data_folder, store_path)
+    try:
+        app.run_legacy_import_if_needed(data_folder, store_path)
+    except LegacyImportError as exc:
+        _print_err(f"{app.IMPORT_FAILED_MESSAGE}\n{exc}")
+        return 1
     store = Store.open(store_path)
     try:
         password_hash = auth.hash_password(password)
@@ -130,9 +136,38 @@ def reset_admin(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------- import-legacy
+
+
+def add_import_legacy_command(subparsers) -> None:
+    parser = subparsers.add_parser("import-legacy", help="import Memory Serves 2.x data into a new store")
+    parser.add_argument("data_folder", help="the 2.x data folder (with data.pk or data.db)")
+    parser.add_argument("--db", help="the store to create (default: memoryserves.db in the data folder)")
+    COMMANDS["import-legacy"] = import_legacy
+
+
+def import_legacy(args: argparse.Namespace) -> int:
+    """Exit 0 with the banner text, 1 on failure (or an existing target), 2 with no 2.x data."""
+    data_folder = Path(args.data_folder)
+    target = Path(args.db) if args.db else data_folder / app.STORE_NAME
+    if target.exists():
+        _print_err(f"{target} already exists. Import 2.x data only into a new store.")
+        return 1
+    try:
+        report = legacy_import.run(data_folder, target)
+    except LegacyImportError as exc:
+        _print_err(str(exc))
+        return 1
+    if report is None:
+        print(f"No Memory Serves 2.x data found in {data_folder}.")
+        return 2
+    print(report.banner())
+    return 0
+
+
 # ---------------------------------------------------------------------------- main
 
-COMMAND_ADDERS = [add_serve_command, add_reset_admin_command]
+COMMAND_ADDERS = [add_serve_command, add_reset_admin_command, add_import_legacy_command]
 
 
 def build_parser() -> argparse.ArgumentParser:

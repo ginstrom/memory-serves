@@ -621,3 +621,296 @@ def test_a_broken_data_db_is_an_import_error(tmp_path):
     with pytest.raises(LegacyImportError):
         legacy_import.run(folder, folder / "memoryserves.db")
     assert sorted(p.name for p in folder.iterdir()) == ["data.db"]
+
+
+# ---------------------------------------------------------------------------- startup hook (app.py)
+
+
+def test_hook_imports_on_first_start_and_logs_the_banner(tmp_path, caplog):
+    from memoryserves import app
+
+    folder = write_2x(tmp_path / "data")
+    with caplog.at_level("INFO", logger="memoryserves.app"):
+        report = app.run_legacy_import_if_needed(folder, folder / "memoryserves.db")
+    assert report.records == 5
+    assert report.banner() in caplog.text
+    assert report.banner().startswith("Imported 2 memories, 1 glossaries, 5 records and 3 users from Memory Serves 2.x on ")
+
+
+def test_hook_does_nothing_once_the_store_exists(tmp_path, opened):
+    from memoryserves import app
+
+    folder = write_2x(tmp_path / "data")
+    opened(folder / "memoryserves.db")
+    assert app.run_legacy_import_if_needed(folder, folder / "memoryserves.db") is None
+    assert opened(folder / "memoryserves.db").list_memories() == []
+
+
+def test_open_store_without_2x_data_creates_an_empty_store(tmp_path):
+    from memoryserves import app
+
+    store, error = app.open_store(tmp_path, tmp_path / "memoryserves.db")
+    try:
+        assert error is None
+        assert store.list_memories() == [] and store.get_setting("legacy_import_report") is None
+    finally:
+        store.close()
+
+
+def test_open_store_after_a_failed_import_has_no_store(tmp_path, caplog):
+    from memoryserves import app
+
+    folder = write_corrupt(tmp_path / "data")
+    with caplog.at_level("ERROR"):
+        store, error = app.open_store(folder, folder / "memoryserves.db")
+    assert store is None
+    assert "data.pk" in error
+    assert not (folder / "memoryserves.db").exists()
+    assert "Traceback" in caplog.text or caplog.records[-1].exc_info
+
+
+def write_corrupt(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "data.pk").write_bytes(dumps2(dataset())[:300])
+    return folder
+
+
+# ---------------------------------------------------------------------------- web: modes, retry, admin action
+
+
+def client_for(folder):
+    """An app client for the data folder as ``app.start`` would open it."""
+    from memoryserves import app
+    from tests.conftest import AppClient
+
+    store, error = app.open_store(folder, folder / app.STORE_NAME)
+    state = app.AppState(store=store, data_folder=folder, import_error=error)
+    return AppClient(state, app.build_tree(state))
+
+
+@pytest.fixture
+def clients():
+    made = []
+
+    def make(folder):
+        made.append(client_for(folder))
+        return made[-1]
+
+    yield make
+    for client in made:
+        if client.state.store is not None:
+            client.state.store.close()
+
+
+def retry(client, **kwargs):
+    return client.submit("/admin/importlegacy", **kwargs)
+
+
+def test_home_page_shows_the_import_banner(tmp_path, clients):
+    client = clients(write_2x(tmp_path / "data"))
+    page = client.get("/")
+    assert page.status == 200
+    assert "Imported 2 memories, 1 glossaries, 5 records and 3 users from Memory Serves 2.x on " in page.text
+    assert "The original files were not changed." in page.text
+
+
+def test_import_failed_mode_shows_the_error_on_every_page(tmp_path, clients):
+    folder = write_corrupt(tmp_path / "data")
+    client = clients(folder)
+    for path in ("/", "/memories/", "/users/login/", "/admin/", "/help"):
+        page = client.get(path)
+        assert page.status == 503, path
+        assert "could not import Memory Serves 2.x data" in page.text, path
+        assert "data.pk" in page.text, path
+        assert "Retry import" in page.text, path
+    assert client.get("/media/style.css").status == 200
+    assert not (folder / "memoryserves.db").exists()
+
+
+def test_retry_after_fixing_the_data_switches_to_normal_mode(tmp_path, clients):
+    folder = write_corrupt(tmp_path / "data")
+    client = clients(folder)
+    assert retry(client).status == 303  # still broken: back to the error page
+    assert client.state.store is None
+    assert "could not import" in client.get("/").text
+    write_2x(folder)
+    response = retry(client)
+    assert (response.status, response.location) == (303, "/")
+    assert client.state.store is not None and client.state.import_error is None
+    page = client.get("/")
+    assert page.status == 200
+    assert "Imported 2 memories, 1 glossaries, 5 records and 3 users" in page.text
+    client.login("admin", PASSWORDS["admin"])
+    assert client.state.store.get_user_by_name("admin").password_hash.startswith("scrypt$")
+
+
+def test_retry_is_only_offered_on_the_server_computer(tmp_path, clients):
+    """In import-failed mode there are no users, so the server computer stands in for an admin."""
+    client = clients(write_corrupt(tmp_path / "data"))
+    client.remote_addr = "192.168.0.9"
+    page = client.get("/")
+    assert "Retry import" not in page.text
+    assert "on the computer that runs Memory Serves" in page.text
+    write_2x(client.state.data_folder)
+    response = client.post("/admin/importlegacy", {"csrf_token": "x"})
+    assert response.status == 403
+    assert client.state.store is None
+
+
+def test_admin_import_refuses_a_server_with_data(tmp_path, clients):
+    from memoryserves import auth
+
+    folder = tmp_path / "data"
+    client = clients(folder.mkdir() or folder)
+    store = client.state.store
+    store.create_user("admin", "admin", auth.hash_password("pw"))
+    store.create_memory({"name": "mine", "memtype": "m"})
+    write_2x(folder)
+    client.login("admin", "pw")
+    assert "Import 2.x data" not in client.get("/admin/").text
+    response = retry(client)
+    assert response.status == 303
+    assert "Import is only possible into an empty server." in client.get(response.location).text
+    assert client.state.store is store
+    assert [m.name for m in store.list_memories()] == ["mine"]
+    assert not (folder / "memoryserves-import.db").exists()
+
+
+def test_admin_import_into_an_empty_server(tmp_path, clients):
+    folder = tmp_path / "data"
+    client = clients(folder.mkdir() or folder)
+    page = client.get("/users/welcome")
+    assert "/admin/importlegacy" in page.text
+    assert "Import 2.x data" in client.get("/admin/importlegacy").text
+    write_2x(folder)
+    old = client.state.store
+    response = retry(client)
+    assert (response.status, response.location) == (303, "/")
+    assert client.state.store is not old
+    assert len(client.state.store.list_memories()) == 3
+    assert "Imported 2 memories, 1 glossaries, 5 records and 3 users" in client.get("/").text
+    assert not [p.name for p in folder.iterdir() if "import" in p.name]  # no temporary files left
+
+
+def test_admin_import_without_2x_data_says_so(tmp_path, clients):
+    folder = tmp_path / "data"
+    client = clients(folder.mkdir() or folder)
+    response = retry(client)
+    assert f"No Memory Serves 2.x data found in {folder}." in client.get(response.location).text
+
+
+def test_admin_import_page_is_post_only(tmp_path, clients):
+    folder = tmp_path / "data"
+    client = clients(folder.mkdir() or folder)
+    write_2x(folder)
+    client.get("/admin/importlegacy", {"go": "1"})
+    assert client.state.store.list_memories() == []
+
+
+# ---------------------------------------------------------------------------- API in import-failed mode (C5)
+
+
+def test_api_guard_in_import_failed_mode(tmp_path):
+    """The app-level check step 07's ``/api/v1`` turns on (``tools.ms_import_failed``)."""
+    import json
+
+    import cherrypy
+
+    from memoryserves import app
+    from tests.conftest import AppClient
+
+    class V1:
+        @cherrypy.expose
+        def info(self):
+            return b'{"api_version": 1}'
+
+        @cherrypy.expose
+        def memories(self):
+            return b'{"memories": []}'
+
+    state = app.AppState(store=None, data_folder=tmp_path, import_error="broken")
+    app.install_tools()
+    tree = cherrypy._cptree.Tree()
+    tree.mount(V1(), "/api/v1", config={"/": {"tools.ms_import_failed.on": True, "tools.ms_import_failed.state": state}})
+    client = AppClient(state, tree)
+    assert client.get("/api/v1/info").status == 200
+    for method, path in (("GET", "/api/v1/memories"), ("POST", "/api/v1/info"), ("GET", "/api/v1/nope")):
+        response = client.request(method, path)
+        assert response.status == 500, path
+        assert response.header("Content-Type").startswith("application/json")
+        assert json.loads(response.body) == {"error": {"code": "internal", "message": app.IMPORT_FAILED_MESSAGE}}
+    assert app.IMPORT_FAILED_MESSAGE == "Memory Serves could not import Memory Serves 2.x data. See the server log."
+    state.store = object()  # any store: the guard steps aside
+    assert client.get("/api/v1/memories").status == 200
+
+
+def test_api_in_import_failed_mode_over_http(tmp_path, clients):
+    client = clients(write_corrupt(tmp_path / "data"))
+    if "/api" not in client.tree.apps:
+        pytest.skip("step 07 has not mounted /api yet; test_api_guard_in_import_failed_mode covers the check")
+    assert client.get("/api/v1/info").status == 200
+    response = client.get("/api/v1/memories")
+    assert response.status == 500
+    assert "could not import Memory Serves 2.x data" in response.text
+
+
+# ---------------------------------------------------------------------------- CLI import-legacy
+
+
+def test_cli_imports_and_prints_the_banner(tmp_path, capsys, opened):
+    from memoryserves import cli
+
+    folder = write_2x(tmp_path / "data")
+    assert cli.main(["import-legacy", str(folder)]) == 0
+    out = capsys.readouterr().out
+    assert "Imported 2 memories, 1 glossaries, 5 records and 3 users from Memory Serves 2.x on " in out
+    assert len(opened(folder / "memoryserves.db").list_memories()) == 3
+
+
+def test_cli_db_option(tmp_path, opened):
+    from memoryserves import cli
+
+    folder = write_2x(tmp_path / "data")
+    target = tmp_path / "elsewhere" / "new.db"
+    target.parent.mkdir()
+    assert cli.main(["import-legacy", str(folder), "--db", str(target)]) == 0
+    assert not (folder / "memoryserves.db").exists()
+    assert len(opened(target).list_users()) == 3
+
+
+def test_cli_without_2x_data_exits_2(tmp_path, capsys):
+    from memoryserves import cli
+
+    assert cli.main(["import-legacy", str(tmp_path)]) == 2
+    assert f"No Memory Serves 2.x data found in {tmp_path}." in capsys.readouterr().out
+    assert not (tmp_path / "memoryserves.db").exists()
+
+
+def test_cli_failure_exits_1(tmp_path, capsys):
+    from memoryserves import cli
+
+    folder = write_corrupt(tmp_path / "data")
+    assert cli.main(["import-legacy", str(folder)]) == 1
+    assert "data.pk" in capsys.readouterr().err
+    assert not (folder / "memoryserves.db").exists()
+
+
+def test_cli_refuses_an_existing_target(tmp_path, capsys):
+    from memoryserves import cli
+
+    folder = write_2x(tmp_path / "data")
+    (folder / "memoryserves.db").write_bytes(b"mine")
+    assert cli.main(["import-legacy", str(folder)]) == 1
+    assert "already exists" in capsys.readouterr().err
+    assert (folder / "memoryserves.db").read_bytes() == b"mine"
+
+
+def test_reset_admin_after_a_failed_import_says_why(tmp_path, monkeypatch, capsys):
+    """``reset-admin`` runs the first-start import too; a failure is a message, not a traceback."""
+    from memoryserves import cli
+
+    folder = write_corrupt(tmp_path / "data")
+    monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "pw")
+    assert cli.main(["reset-admin", "--data-folder", str(folder)]) == 1
+    assert "could not import" in capsys.readouterr().err.lower()
+    assert not (folder / "memoryserves.db").exists()

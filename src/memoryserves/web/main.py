@@ -8,6 +8,7 @@ import logging
 
 import cherrypy
 
+from memoryserves import legacy_import
 from memoryserves import settings as prefs
 from memoryserves.presentation import render
 from memoryserves.web import context as ctx
@@ -17,25 +18,6 @@ from memoryserves.web.repository import Glossaries, Memories
 from memoryserves.web.site_records import Records
 
 logger = logging.getLogger(__name__)
-
-BANNER = (
-    "Imported {memories} memories, {glossaries} glossaries, {records} records and {users} users "
-    "from Memory Serves 2.x on {date}. The original files were not changed."
-)
-
-
-def legacy_banner(report) -> str | None:
-    """The C8 banner text for the ``legacy_import_report`` setting, or None."""
-    if not report:
-        return None
-    imported = str(report.get("imported_at", ""))
-    return BANNER.format(
-        memories=report.get("memories", 0),
-        glossaries=report.get("glossaries", 0),
-        records=report.get("records", 0),
-        users=report.get("users", 0),
-        date=imported[:10],
-    )
 
 
 def preference_values(store) -> dict:
@@ -70,7 +52,7 @@ class Root:
             raise cherrypy.HTTPRedirect("/users/welcome", 303)
         context = ctx.init_context(self.state, title="Memory Serves :: Home")
         context["connection"] = f"{self.state.host}:{self.state.port}"
-        context["banner"] = legacy_banner(store.get_setting("legacy_import_report"))
+        context["banner"] = legacy_import.banner(store.get_setting("legacy_import_report"))
         context.update(preference_values(store))
         return render("index.html", context)
 
