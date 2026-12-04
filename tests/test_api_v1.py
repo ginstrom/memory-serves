@@ -25,13 +25,15 @@ class Api:
         self.client = client
         self.token: str | None = None
 
-    def call(self, method, path, body=None, *, token=..., raw: bytes | None = None, headers=None, remote_addr=None):
+    def call(self, method, path, body=None, *, token=..., raw: bytes | None = None, headers=None, remote_addr=None,
+             content_type=None):
         hdrs = dict(headers or {})
         token = self.token if token is ... else token
         if token is not None:
             hdrs["Authorization"] = f"Bearer {token}"
         data = raw if raw is not None else (json.dumps(body).encode("utf-8") if body is not None else b"")
-        response = self.client.request(method, path, headers=hdrs, remote_addr=remote_addr, json_body=data)
+        response = self.client.request(method, path, headers=hdrs, remote_addr=remote_addr, json_body=data,
+                                       content_type=content_type)
         response.json = json.loads(response.body.decode("utf-8")) if response.body else None
         return response
 
@@ -632,3 +634,78 @@ def test_the_api_reads_the_store_and_tokens_per_request(app_client, mem, tmp_pat
         assert [m["name"] for m in api.call("GET", f"{V1}/memories").json["memories"]] == ["Imported"]
     finally:
         other.close()
+
+
+# ---------------------------------------------------------------------------- review round 1
+
+
+def test_deeply_nested_json_is_400(api, mem):
+    raw = b'{"query": ' + b"[" * 100_000 + b"]" * 100_000 + b', "min_score": 0.5}'
+    response = api.call("POST", f"{V1}/memories/{mem.id}/search", raw=raw)
+    assert response.status == 400 and error_of(response) == "bad_request"
+
+
+def test_ref_count_beyond_64_bits_is_400(api, store, mem):
+    too_big = {"source": "a", "trans": "b", "ref_count": 2**63}
+    response = api.call("POST", f"{V1}/memories/{mem.id}/records", too_big)
+    assert response.status == 400 and error_of(response) == "bad_request"
+    biggest = api.call("POST", f"{V1}/memories/{mem.id}/records", {**too_big, "ref_count": 2**63 - 1})
+    assert biggest.status == 201 and biggest.json["ref_count"] == 2**63 - 1
+    rec = biggest.json["id"]
+    assert api.call("PUT", f"{V1}/memories/{mem.id}/records/{rec}", {"ref_count": 2**64}).status == 400
+
+
+@pytest.mark.parametrize("content_type", ["text/plain", "text/plain; charset=utf-8",
+                                          "application/x-www-form-urlencoded", "multipart/form-data; boundary=x",
+                                          "application/jsonx"])  # fmt: skip
+def test_a_body_that_isnt_declared_json_is_400(api, store, mem, content_type):
+    # A cross-site page can POST text/plain without a CORS preflight; anon may write records.
+    response = api.call("POST", f"{V1}/memories/{mem.id}/records", {"source": "a", "trans": "b"},
+                        content_type=content_type)  # fmt: skip
+    assert response.status == 400 and error_of(response) == "bad_request"
+    assert store.memory_size(mem.id) == 0
+
+
+@pytest.mark.parametrize("content_type", ["application/json", "application/json; charset=utf-8",
+                                          "Application/JSON;charset=UTF-8"])  # fmt: skip
+def test_json_content_types_are_accepted(api, mem, content_type):
+    response = api.call("POST", f"{V1}/memories/{mem.id}/records", {"source": "a", "trans": "b"},
+                        content_type=content_type)  # fmt: skip
+    assert response.status == 201
+
+
+def test_a_body_without_a_content_type_is_400(api, app_client, mem):
+    response = app_client.request("POST", f"{V1}/memories/{mem.id}/records", json_body=b'{"source": "a", "trans": "b"}',
+                                  content_type="")  # fmt: skip
+    assert response.status == 400
+
+
+def test_a_value_error_from_a_bug_is_500_not_echoed(api, store, mem, monkeypatch, caplog):
+    def broken(*args, **kwargs):
+        raise ValueError("internal detail")
+
+    monkeypatch.setattr(store, "list_memories", broken)
+    with caplog.at_level(logging.ERROR):
+        response = api.call("GET", f"{V1}/memories")
+    assert response.status == 500 and error_of(response) == "internal"
+    assert "internal detail" not in response.text
+    assert "internal detail" in caplog.text
+
+
+@pytest.mark.parametrize("field", ["date_created", "last_modified"])
+def test_bad_record_times_are_still_400(api, mem, field):
+    response = api.call("POST", f"{V1}/memories/{mem.id}/records", {"source": "a", "trans": "b", field: "soon"})
+    assert response.status == 400 and field in response.json["error"]["message"]
+
+
+def test_times_with_an_offset_are_stored_as_utc(api, mem):
+    body = api.call("POST", f"{V1}/memories/{mem.id}/records",
+                    {"source": "a", "trans": "b", "date_created": "2026-11-30T17:00:00+09:00"}).json  # fmt: skip
+    assert body["date_created"] == "2026-11-30T08:00:00Z"
+
+
+def test_a_chunked_body_is_400(api, mem):
+    response = api.call("POST", f"{V1}/memories/{mem.id}/search", {"query": "a", "min_score": 0.5},
+                        headers={"Transfer-Encoding": "chunked"})  # fmt: skip
+    assert response.status == 400
+    assert "Content-Length" in response.json["error"]["message"]

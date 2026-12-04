@@ -96,15 +96,15 @@ class AppClient:
     remote_addr: str = "127.0.0.1"
 
     def request(self, method: str, path: str, data=None, *, headers=None, remote_addr=None,
-                json_body: bytes | None = None) -> Response:
+                json_body: bytes | None = None, content_type: str | None = None) -> Response:
         """``data`` is form fields (or a query string for GET); ``json_body`` is raw bytes sent
-        as ``application/json`` (the API)."""
+        as ``application/json`` (the API), or as ``content_type`` when given."""
         path, _, query = path.partition("?")
         body = b""
-        content_type = None
         if json_body is not None:
             body = json_body
-            content_type = "application/json; charset=utf-8" if body else None
+            if content_type is None:  # "" sends no Content-Type at all
+                content_type = "application/json; charset=utf-8" if body else None
         elif data is not None:
             if isinstance(data, dict) and any(isinstance(v, Upload) for v in data.values()):
                 body, content_type = _multipart(data)

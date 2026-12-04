@@ -20,7 +20,7 @@ from dataclasses import dataclass
 import cherrypy
 
 from memoryserves import __version__, auth, lookup, settings
-from memoryserves.model import Memory, Record, format_time
+from memoryserves.model import Memory, Record, format_time, parse_time
 from memoryserves.store import KeyConflict, NotFound
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,7 @@ UNAUTHENTICATED = "The token is missing, unknown or expired. Log in again."
 INTERNAL = "Internal server error. See the server log."
 MAX_BODY_BYTES = 16 * 1024 * 1024
 MAX_PAGE_SIZE = 500
+MAX_INT = 2**63 - 1  # SQLite INTEGER
 DEFAULT_PAGE_SIZE = 100
 JSON_TYPE = "application/json; charset=utf-8"
 
@@ -106,9 +107,21 @@ def record_json(record: Record) -> dict:
 # ---------------------------------------------------------------------------- JSON in
 
 
+def _is_json(content_type: str) -> bool:
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    return media_type == "application/json"
+
+
 def _read_body() -> dict:
-    """The request body as a JSON object (400 otherwise). An empty body is ``{}``."""
+    """The request body as a JSON object (400 otherwise). An empty body is ``{}``.
+
+    A body must be declared ``application/json`` (charset parameters allowed): a cross-site page
+    can send ``text/plain`` or a form without a CORS preflight, and ``anon`` may write records.
+    A body must have a ``Content-Length``; chunked bodies are refused rather than misread.
+    """
     request = cherrypy.serving.request
+    if request.headers.get("Transfer-Encoding"):
+        raise bad_request("Send the request body with a Content-Length (chunked bodies are not accepted).")
     header = request.headers.get("Content-Length")
     try:
         length = int(header) if header else 0
@@ -119,13 +132,15 @@ def _read_body() -> dict:
     raw = request.rfile.read(length) if length else b""
     if not raw.strip():
         return {}
+    if not _is_json(request.headers.get("Content-Type", "")):
+        raise bad_request("The request body must be JSON, sent as Content-Type: application/json.")
     try:
         text = raw.decode("utf-8")  # strict: invalid UTF-8 is an error
     except UnicodeDecodeError:
         raise bad_request("The request body is not valid UTF-8.") from None
     try:
         value = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: nested too deeply
         raise bad_request("The request body is not valid JSON.") from None
     if not isinstance(value, dict):
         raise bad_request("The request body must be a JSON object.")
@@ -177,11 +192,20 @@ def _field(body: dict) -> str:
 
 
 def _strings(body: dict, text_names, time_names) -> dict:
+    """Text fields as given; time fields parsed here (400 if they aren't ISO 8601 with a zone),
+    so every field the store gets is already valid."""
     values = {}
-    for name in (*text_names, *time_names):  # times are parsed by the store (ValueError -> 400)
+    for name in text_names:
         text = _text(body, name)
         if text is not None:
             values[name] = text
+    for name in time_names:
+        text = _text(body, name)
+        if text:
+            try:
+                values[name] = parse_time(text)
+            except ValueError:
+                raise bad_request(f"'{name}' must be an ISO 8601 time with a zone, such as 2026-11-30T08:00:00Z.") from None
     return values
 
 
@@ -198,7 +222,7 @@ def memory_input(body: dict) -> dict:
 def record_input(body: dict) -> dict:
     """The record fields a request sets, type-checked. Unknown fields (``id``) are ignored."""
     values = _strings(body, _RECORD_INPUT_TEXT, _RECORD_INPUT_TIMES)
-    for name, hi in (("reliability", 9), ("ref_count", None)):
+    for name, hi in (("reliability", 9), ("ref_count", MAX_INT)):
         number = _int(body, name, 0, hi)
         if number is not None:
             values[name] = number
@@ -537,9 +561,8 @@ def dispatch(state, path: str, params: dict) -> bytes:
         return _error(ApiError(401, "unauthenticated", UNAUTHENTICATED))
     except auth.Forbidden as exc:
         return _error(ApiError(403, "forbidden", f"Not authorized for privilege {exc.priv}."))
-    except ValueError as exc:  # field values the store rejects (times, memtype, ...)
-        return _error(bad_request(str(exc)))
-    except Exception:
+    except Exception:  # a ValueError included: input is validated above, so it is a fault
+
         logger.exception("API error: %s %s", request.method, request.path_info)
         return _error(ApiError(500, "internal", INTERNAL))
 
