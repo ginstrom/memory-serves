@@ -59,16 +59,21 @@ which the import ignores.
 
 The data matches `dataset()` and `prefs()` in `tests/test_legacy_import.py`: memories 1
 (`日本語 TM`, three records) and 2 (`Byte name`, a byte `str`, `notes` None) and glossary 5;
-records with Japanese, half- and full-width text, a supplementary-plane character, a `None`
-context, a byte `str` field, reliability 12 (clamped to 9), `validated` as the string `"False"`;
+records with Japanese, half- and full-width text, a supplementary-plane character, a byte
+`str` field, reliability 12 (clamped to 9), `validated` as the string `"False"`;
 naive datetimes, one with microseconds; users 1, 2 and 4 (one with the unknown role `superuser`);
 two log entries; non-default privileges (anon may only read; guest lacks `rec_delete`; no `user`
 role stored); `data_folder` naming a folder that doesn't exist. `v2-pickle-onetrans` is the same
-with `one_trans_per_source` on, so its records are keyed by source.
+with `one_trans_per_source` on, so its records are keyed by source. Unlike `dataset()`, no record
+has a `None` context: 2.x's own `MemoryRecord.__setstate__` calls `__init__`, whose
+`make_unicode(None)` raises `TypeError`, so 2.x could not load a `data.pk` holding one (the first
+VM run failed exactly there). The importer's handling of `None` is tested on the stand-in only.
 
-**Status: not made yet.** The tests that need these folders skip and name the missing files.
-They are generated once on the Felix test VM with Python 2.7.18 (the maintainer OKed the
-python.org download for that):
+**Status: made on 2026-12-05** on the Felix test VM (clean Windows 11 snapshot) with Python
+2.7.18 (`python-2.7.18.amd64.msi` from python.org, MD5 `a425c758d38f8e28b56f4724b499239a` as
+listed on the release page, Authenticode signed by Python Software Foundation). The generator
+reads each file back with 2.x's own `cPickle` and classes before printing its hash. To remake
+them (the maintainer OKed the python.org download for that):
 
 1. Into the VM's read-only share folder `ms06\` put `python-2.7.18.amd64.msi`,
    `make_v2_pickles.py`, `make_v2_pickles.cmd`, and the top-level `.py` files of
@@ -80,6 +85,32 @@ python.org download for that):
    folder, run `python -m pytest tests/test_legacy_import.py` (the skips must become passes),
    and record the console log below.
 
+Console log of the run (`\\VBOXSVR\results\ms06-out\make_v2_pickles.out.txt`; the
+`ERROR:settings` lines are 2.x's `settings` module failing to find default prefs when it is
+imported, before the generator sets its own):
+
 ```
-(to be filled in after the VM run)
+ERROR:settings:Failed to load prefs file
+Traceback (most recent call last):
+  File "C:\ms06\MemoryServes\settings.py", line 213, in get_prefs
+    with open(_get_prefs_filename(),"r") as database:
+IOError: [Errno 2] No such file or directory: u'C:\\ms06\\MemoryServes\\data\\prefs.pickle'
+INFO:dataloader:Writing data to 'C:\\ms06\\out\\v2-pickle\\data.pk.tmp'
+INFO:dataloader:Writing data to 'C:\\ms06\\out\\v2-pickle-onetrans\\data.pk.tmp'
+Python 2.7.18 | 2.x modules from C:\ms06\MemoryServes
+Stubbed modules: sqlalchemy, winpaths, normalizer, win32api
+MemoryRecord is pickled as model.MemoryRecord
+v2-pickle: 3 memories (1 glossaries), 5 records, 3 users, 2 log entries, one_trans_per_source=False
+  74a966875d16cb3102c86272d7075440a7e15ba4b7218bf7e5117252baac26a7  v2-pickle/data.pk (3462 bytes)
+  60fb1fc3d18c586d098a887c86a3e1a379fedc48e6a393e6aaf4308f1dece2da  v2-pickle/prefs.pickle (759 bytes)
+v2-pickle-onetrans: 3 memories (1 glossaries), 5 records, 3 users, 2 log entries, one_trans_per_source=True
+  6d43acecc85172234a9013364fdf01bc379cea53655d5c86c136207e2395193a  v2-pickle-onetrans/data.pk (3387 bytes)
+  1138e85b96920dfe57efd17ba6eed55ce2652a09555a3b9d225f119f94e5e6ac  v2-pickle-onetrans/prefs.pickle (759 bytes)
 ```
+
+| File | SHA-256 |
+|---|---|
+| `v2-pickle/data.pk` | `74a966875d16cb3102c86272d7075440a7e15ba4b7218bf7e5117252baac26a7` |
+| `v2-pickle/prefs.pickle` | `60fb1fc3d18c586d098a887c86a3e1a379fedc48e6a393e6aaf4308f1dece2da` |
+| `v2-pickle-onetrans/data.pk` | `6d43acecc85172234a9013364fdf01bc379cea53655d5c86c136207e2395193a` |
+| `v2-pickle-onetrans/prefs.pickle` | `1138e85b96920dfe57efd17ba6eed55ce2652a09555a3b9d225f119f94e5e6ac` |
