@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE memory >
+<!-- Created by MemoryServes v {version} -->
+<memory>
+<head>
+<creator>Ryan &amp; "Co" &lt;x&gt;</creator>
+<created_on>2009/01/02 03:04:05</created_on>
+<creation_tool>MemoryServes</creation_tool>
+<creation_tool_version>{version}</creation_tool_version>
+<num_records>2</num_records>
+<locked>false</locked>
+<is_memory>true</is_memory>
+</head>
+<records>
+    <record>
+        <id>1</id>
+        <source><![CDATA[<b>東京</b>に行く]]></source>
+        <trans><![CDATA[Go to <b>Tokyo</b>]]></trans>
+        <context><![CDATA[ctx & <more>]]></context>
+        <date_created>2010/05/06 07:08:09</date_created>
+        <last_modified>2011/12/13 14:15:16</last_modified>
+        <reliability>7</reliability>
+        <validated>true</validated>
+        <ref_count>3</ref_count>
+    </record>
+    <record>
+        <id>2</id>
+        <source><![CDATA[a & b < c "q" d]]></source>
+        <trans><![CDATA[tab&#1;ctl]]></trans>
+        <context><![CDATA[]]></context>
+        <date_created>2012/01/02 03:04:05</date_created>
+        <last_modified>2012/01/02 03:04:05</last_modified>
+        <reliability>0</reliability>
+        <validated>false</validated>
+        <ref_count>0</ref_count>
+    </record>
+</records>
+</memory>

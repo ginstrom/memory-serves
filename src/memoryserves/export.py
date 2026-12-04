@@ -1,1 +1,221 @@
-"""Export of memories to TMX and other formats (filled in by step 08)."""
+"""Export of memories and glossaries as Felix XML, TMX and ZIP (R10; replaces Memory Serves Exporter).
+
+Every download, the web pages', API v1's and the command line's, comes from here. Ported from 2.1.3's
+``memory.xml`` template and ``create_download_file``, ``download_tmx`` and ``TMX/writer.py``.
+
+Text the store keeps but XML can't carry (the policy, see ``clean``):
+
+- A surrogate pair held as two code points (2.x on a narrow Python build stored astral characters
+  that way) is joined into the character.
+- A lone surrogate becomes U+FFFD. 2.x wrote it as invalid UTF-8; Felix's XML reader and every
+  XML parser refuse that, so the file would not load at all.
+
+Control characters 1-9 are written as ``&#N;`` text, as 2.x did.
+"""
+
+import io
+import re
+import zipfile
+from collections.abc import Iterable, Iterator
+from dataclasses import replace
+from datetime import datetime
+from urllib.parse import quote
+
+from memoryserves import __version__
+from memoryserves.model import Memory, Record, utc_now
+from memoryserves.search import make_tmx_filename, make_xml_filename
+from memoryserves.store import NotFound, Store
+from memoryserves.tmx.writer import create_tmx
+from memoryserves.web.language import get_code
+
+PAGE_SIZE = 1000  # records read from the store at a time
+_CONTROL_CHARS = range(1, 10)  # 2.x cherrybase.replacer
+_SURROGATE = re.compile("[\ud800-\udfff]")
+_PAIR = re.compile("[\ud800-\udbff][\udc00-\udfff]")
+_UNSAFE_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
+class LanguagesRequired(Exception):
+    """A TMX needs source and target language codes that the memory doesn't give and the caller didn't pass."""
+
+
+# ---------------------------------------------------------------------------- text
+
+
+def clean(text: str) -> str:
+    """``text`` without surrogates: pairs joined into one character, a lone one replaced by U+FFFD."""
+    if text.isascii() or not _SURROGATE.search(text):
+        return text
+    text = _PAIR.sub(lambda m: m.group().encode("utf-16", "surrogatepass").decode("utf-16"), text)
+    return _SURROGATE.sub("\ufffd", text)
+
+
+def _clean_record(record: Record) -> Record:
+    return replace(
+        record, source=clean(record.source), trans=clean(record.trans), context=clean(record.context),
+        created_by=clean(record.created_by), modified_by=clean(record.modified_by),
+    )  # fmt: skip
+
+
+def _file_name(name: str) -> str:
+    """A name that is one plain file name in any archive or folder."""
+    name = _UNSAFE_NAME.sub("_", clean(name)).lstrip(".") or "_"
+    return name
+
+
+def replacer(text: str) -> str:
+    """2.x ``cherrybase.replacer``: control characters 1-9 as ``&#N;`` text."""
+    for code in _CONTROL_CHARS:
+        text = text.replace(chr(code), f"&#{code};")
+    return text
+
+
+def cdata(text: str) -> str:
+    """``text`` as one or more CDATA sections (a ``]]>`` inside is split)."""
+    return "<![CDATA[" + replacer(text or "").replace("]]>", "]]]]><![CDATA[>") + "]]>"
+
+
+def _esc(text) -> str:
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _to_local(when: datetime) -> datetime:
+    """Felix writes and reads file times in local time. A time the platform can't convert (Windows:
+    before 1970; near year 1 or 9999) stays UTC, so it round-trips shifted by the zone offset."""
+    try:
+        return when.astimezone()
+    except (OverflowError, OSError):
+        return when
+
+
+def to_date(when: datetime | None) -> str:
+    """A Felix file time: ``YYYY/MM/DD hh:mm:ss`` in local time."""
+    return _to_local(when or utc_now()).strftime("%Y/%m/%d %H:%M:%S")
+
+
+# ---------------------------------------------------------------------------- records
+
+
+def iter_records(store: Store, memory_id: int) -> Iterator[Record]:
+    """Every record of the memory in id order, read ``PAGE_SIZE`` at a time."""
+    offset = 0
+    while True:
+        page = store.list_records(memory_id, offset, PAGE_SIZE)
+        yield from page
+        if len(page) < PAGE_SIZE:
+            return
+        offset += len(page)
+
+
+def _record_xml(record: Record) -> str:
+    return "".join([
+        "    <record>\n",
+        f"        <id>{record.id}</id>\n",
+        f"        <source>{cdata(record.source)}</source>\n",
+        f"        <trans>{cdata(record.trans)}</trans>\n",
+        f"        <context>{cdata(record.context)}</context>\n",
+        f"        <date_created>{to_date(record.date_created)}</date_created>\n",
+        f"        <last_modified>{to_date(record.last_modified)}</last_modified>\n",
+        f"        <reliability>{record.reliability}</reliability>\n",
+        f"        <validated>{'true' if record.validated else 'false'}</validated>\n",
+        f"        <ref_count>{record.ref_count}</ref_count>\n",
+        "    </record>\n",
+    ])  # fmt: skip
+
+
+def felix_xml_bytes(records: Iterable[Record], *, is_memory: bool, creator: str, created_on: datetime | None) -> bytes:
+    """A Felix memory (``is_memory``) or glossary file holding ``records`` in the order given."""
+    body = []
+    count = 0
+    for record in records:
+        body.append(_record_xml(_clean_record(record)))
+        count += 1
+    head = [
+        '<?xml version="1.0" encoding="UTF-8"?>\n',
+        "<!DOCTYPE memory >\n",
+        f"<!-- Created by MemoryServes v {__version__} -->\n",
+        "<memory>\n",
+        "<head>\n",
+        f"<creator>{_esc(clean(creator))}</creator>\n",
+        f"<created_on>{to_date(created_on)}</created_on>\n",
+        "<creation_tool>MemoryServes</creation_tool>\n",
+        f"<creation_tool_version>{__version__}</creation_tool_version>\n",
+        f"<num_records>{count}</num_records>\n",
+        "<locked>false</locked>\n",
+        f"<is_memory>{'true' if is_memory else 'false'}</is_memory>\n",
+        "</head>\n",
+        "<records>\n",
+    ]  # fmt: skip
+    return "".join([*head, *body, "</records>\n", "</memory>\n"]).encode("utf-8")
+
+
+def tmx_bytes(records: Iterable[Record], *, source_language: str, target_language: str) -> bytes:
+    """A TMX 1.4 file of ``records`` (sorted by id)."""
+    return create_tmx(
+        [_clean_record(r) for r in records], source_language=source_language, target_language=target_language
+    )
+
+
+# ---------------------------------------------------------------------------- memories
+
+
+def _memory(store: Store, memory_id: int) -> Memory:
+    memory = store.get_memory(memory_id)
+    if memory is None:
+        raise NotFound(f"There is no memory with ID {memory_id}.")
+    return memory
+
+
+def felix_xml(store: Store, memory_id: int) -> tuple[bytes, str]:
+    """The memory's Felix XML file and its file name (``.ftm``, or ``.fgloss`` for a glossary).
+
+    ``NotFound`` if there is no such memory.
+    """
+    memory = _memory(store, memory_id)
+    is_memory = memory.memtype == "m"
+    data = felix_xml_bytes(iter_records(store, memory.id), is_memory=is_memory, creator=memory.creator,
+                           created_on=memory.created_on)  # fmt: skip
+    return data, _file_name(make_xml_filename(memory.name, is_memory))
+
+
+def tmx(store: Store, memory_id: int, src_code: str | None = None, trans_code: str | None = None) -> tuple[bytes, str]:
+    """The memory's TMX file and its file name.
+
+    The languages are the codes (or names) passed, else the memory's own. ``LanguagesRequired`` if
+    either isn't one of ``web.language.LANG_CODES``. ``NotFound`` if there is no such memory.
+    """
+    memory = _memory(store, memory_id)
+    source = get_code(src_code or memory.source_language)
+    target = get_code(trans_code or memory.target_language)
+    if not source or not target:
+        raise LanguagesRequired("Choose the source and target languages for the TMX file.")
+    data = tmx_bytes(iter_records(store, memory.id), source_language=source, target_language=target)
+    return data, _file_name(make_tmx_filename(memory.name))
+
+
+def all_zip(store: Store) -> bytes:
+    """One Felix XML file per memory and glossary in a ZIP; a clashing name gets `` (<id>)`` appended."""
+    taken: set[str] = set()
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for memory in store.list_memories():
+            data, name = felix_xml(store, memory.id)
+            if name.casefold() in taken:
+                stem, dot, ext = name.rpartition(".")
+                name = f"{stem} ({memory.id}){dot}{ext}"
+            taken.add(name.casefold())
+            archive.writestr(name, data)
+    return out.getvalue()
+
+
+# ---------------------------------------------------------------------------- HTTP
+
+
+def download_headers(headers, filename: str, content_type: str = "application/xml") -> None:
+    """Attachment headers (2.x ``set_download_headers``), with an RFC 6266 UTF-8 file name."""
+    ascii_name = filename.encode("ascii", "replace").decode("ascii").replace("?", "_").replace('"', "_")
+    charset = "" if content_type == "application/zip" else "; charset=utf-8"
+    headers["Content-Type"] = f"{content_type}{charset}"
+    headers["Content-Disposition"] = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
+
+
