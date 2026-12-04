@@ -1,0 +1,18 @@
+{
+  "name": "forbidden-delete-anon",
+  "request": {
+    "method": "DELETE",
+    "path": "/api/v1/memories/1/records/1",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "message": "Not authorized for privilege rec_delete."
+      }
+    }
+  }
+}

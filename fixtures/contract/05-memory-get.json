@@ -1,0 +1,28 @@
+{
+  "name": "memory-get",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/memories/1",
+    "headers": {
+      "Authorization": "Bearer <token>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": 1,
+      "name": "Printer manual",
+      "memtype": "m",
+      "size": 10,
+      "creator": "admin",
+      "created_on": "2026-11-01T08:00:00Z",
+      "client": "Acme",
+      "notes": "Contract fixture memory",
+      "source_language": "Japanese",
+      "target_language": "English",
+      "modified_by": "admin",
+      "modified_on": "2026-11-01T08:00:00Z"
+    }
+  }
+}

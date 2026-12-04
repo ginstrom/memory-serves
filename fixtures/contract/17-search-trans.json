@@ -1,0 +1,37 @@
+{
+  "name": "search-trans",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/memories/1/search",
+    "headers": {
+      "Authorization": "Bearer <token>"
+    },
+    "body": {
+      "query": "Please check the paper tray",
+      "min_score": 0.6,
+      "field": "trans"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "matches": [
+        {
+          "id": 9,
+          "memory_id": 1,
+          "source": "用紙トレイを確認してください。",
+          "trans": "Please check the paper tray.",
+          "context": "",
+          "created_by": "admin",
+          "modified_by": "admin",
+          "date_created": "2026-11-02T09:00:00Z",
+          "last_modified": "2026-11-03T09:00:00Z",
+          "reliability": 8,
+          "validated": false,
+          "ref_count": 0,
+          "score": 0.964286
+        }
+      ]
+    }
+  }
+}

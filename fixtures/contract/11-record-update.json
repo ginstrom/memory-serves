@@ -1,0 +1,34 @@
+{
+  "name": "record-update",
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/memories/1/records/16",
+    "headers": {
+      "Authorization": "Bearer <token>"
+    },
+    "body": {
+      "source": "トナーが少なくなっています。",
+      "trans": "Toner is low.",
+      "context": "status",
+      "reliability": 3,
+      "validated": true
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": 16,
+      "memory_id": 1,
+      "source": "トナーが少なくなっています。",
+      "trans": "Toner is low.",
+      "context": "status",
+      "created_by": "translator",
+      "modified_by": "translator",
+      "date_created": "<any>",
+      "last_modified": "<any>",
+      "reliability": 3,
+      "validated": true,
+      "ref_count": 0
+    }
+  }
+}

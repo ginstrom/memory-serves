@@ -1,0 +1,63 @@
+{
+  "name": "concordance-trans",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/memories/1/concordance",
+    "headers": {
+      "Authorization": "Bearer <token>"
+    },
+    "body": {
+      "query": "please",
+      "field": "trans"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "records": [
+        {
+          "id": 2,
+          "memory_id": 1,
+          "source": "新しいカートリッジを入れてください。",
+          "trans": "Please insert a new cartridge.",
+          "context": "",
+          "created_by": "admin",
+          "modified_by": "translator",
+          "date_created": "2026-11-02T10:00:00Z",
+          "last_modified": "<any>",
+          "reliability": 5,
+          "validated": false,
+          "ref_count": 1
+        },
+        {
+          "id": 3,
+          "memory_id": 1,
+          "source": "プリンターの電源を入れてください。",
+          "trans": "Please turn on the printer.",
+          "context": "",
+          "created_by": "admin",
+          "modified_by": "admin",
+          "date_created": "2026-11-02T11:00:00Z",
+          "last_modified": "2026-11-03T11:00:00Z",
+          "reliability": 2,
+          "validated": false,
+          "ref_count": 2
+        },
+        {
+          "id": 9,
+          "memory_id": 1,
+          "source": "用紙トレイを確認してください。",
+          "trans": "Please check the paper tray.",
+          "context": "",
+          "created_by": "admin",
+          "modified_by": "admin",
+          "date_created": "2026-11-02T09:00:00Z",
+          "last_modified": "2026-11-03T09:00:00Z",
+          "reliability": 8,
+          "validated": false,
+          "ref_count": 0
+        }
+      ]
+    }
+  }
+}

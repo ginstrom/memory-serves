@@ -1,0 +1,20 @@
+{
+  "name": "unauthenticated-bad-token",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/memories/1",
+    "headers": {
+      "Authorization": "Bearer not-a-real-token"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "message": "The token is missing, unknown or expired. Log in again."
+      }
+    }
+  }
+}

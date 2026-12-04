@@ -1,0 +1,51 @@
+{
+  "name": "gloss-exact",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/memories/2/gloss",
+    "headers": {
+      "Authorization": "Bearer <token>"
+    },
+    "body": {
+      "query": "プリンターの用紙トレイを確認してください。",
+      "min_score": 1.0
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "matches": [
+        {
+          "id": 11,
+          "memory_id": 2,
+          "source": "用紙トレイ",
+          "trans": "paper tray",
+          "context": "",
+          "created_by": "admin",
+          "modified_by": "admin",
+          "date_created": "2026-11-04T09:00:00Z",
+          "last_modified": "2026-11-04T09:00:00Z",
+          "reliability": 0,
+          "validated": false,
+          "ref_count": 0,
+          "score": 1.0
+        },
+        {
+          "id": 13,
+          "memory_id": 2,
+          "source": "プリンター",
+          "trans": "printer",
+          "context": "",
+          "created_by": "admin",
+          "modified_by": "admin",
+          "date_created": "2026-11-04T11:00:00Z",
+          "last_modified": "2026-11-04T11:00:00Z",
+          "reliability": 0,
+          "validated": false,
+          "ref_count": 0,
+          "score": 1.0
+        }
+      ]
+    }
+  }
+}

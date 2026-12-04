@@ -1,0 +1,32 @@
+{
+  "name": "record-add-existing",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/memories/1/records",
+    "headers": {
+      "Authorization": "Bearer <token>"
+    },
+    "body": {
+      "source": "新しいカートリッジを入れてください。",
+      "trans": "Please insert a new cartridge.",
+      "reliability": 5
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": 2,
+      "memory_id": 1,
+      "source": "新しいカートリッジを入れてください。",
+      "trans": "Please insert a new cartridge.",
+      "context": "",
+      "created_by": "admin",
+      "modified_by": "translator",
+      "date_created": "2026-11-02T10:00:00Z",
+      "last_modified": "<any>",
+      "reliability": 5,
+      "validated": false,
+      "ref_count": 1
+    }
+  }
+}

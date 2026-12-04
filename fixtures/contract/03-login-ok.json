@@ -1,0 +1,22 @@
+{
+  "name": "login-ok",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/login",
+    "headers": {},
+    "body": {
+      "username": "translator",
+      "password": "translator-pass"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "token": "<any>",
+      "user": {
+        "name": "translator",
+        "role": "user"
+      }
+    }
+  }
+}

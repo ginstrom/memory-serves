@@ -1,0 +1,23 @@
+{
+  "name": "record-update-conflict",
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/memories/1/records/16",
+    "headers": {
+      "Authorization": "Bearer <token>"
+    },
+    "body": {
+      "source": "用紙トレイが空です。",
+      "trans": "The paper tray is empty."
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "Another record in this memory has that key (source and translation)."
+      }
+    }
+  }
+}

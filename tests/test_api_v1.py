@@ -30,32 +30,10 @@ class Api:
         token = self.token if token is ... else token
         if token is not None:
             hdrs["Authorization"] = f"Bearer {token}"
-        response = self._send(method, path, body, raw, hdrs, remote_addr)
-        if response.body:
-            response.json = json.loads(response.body.decode("utf-8"))
-        else:
-            response.json = None
-        return response
-
-    def _send(self, method, path, body, raw, headers, remote_addr):
-        import io
-
-        client = self.client
         data = raw if raw is not None else (json.dumps(body).encode("utf-8") if body is not None else b"")
-        original = client.tree
-
-        def tree(environ, start_response):
-            environ["wsgi.input"] = io.BytesIO(data)
-            environ["CONTENT_LENGTH"] = str(len(data))
-            if data:
-                environ["CONTENT_TYPE"] = "application/json; charset=utf-8"
-            return original(environ, start_response)
-
-        client.tree = tree
-        try:
-            return client.request(method, path, headers=headers, remote_addr=remote_addr)
-        finally:
-            client.tree = original
+        response = self.client.request(method, path, headers=hdrs, remote_addr=remote_addr, json_body=data)
+        response.json = json.loads(response.body.decode("utf-8")) if response.body else None
+        return response
 
     def login(self, username, password):
         response = self.call("POST", f"{V1}/login", {"username": username, "password": password}, token=None)

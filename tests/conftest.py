@@ -95,11 +95,17 @@ class AppClient:
     cookies: dict[str, str] = field(default_factory=dict)
     remote_addr: str = "127.0.0.1"
 
-    def request(self, method: str, path: str, data=None, *, headers=None, remote_addr=None) -> Response:
+    def request(self, method: str, path: str, data=None, *, headers=None, remote_addr=None,
+                json_body: bytes | None = None) -> Response:
+        """``data`` is form fields (or a query string for GET); ``json_body`` is raw bytes sent
+        as ``application/json`` (the API)."""
         path, _, query = path.partition("?")
         body = b""
         content_type = None
-        if data is not None:
+        if json_body is not None:
+            body = json_body
+            content_type = "application/json; charset=utf-8" if body else None
+        elif data is not None:
             if isinstance(data, dict) and any(isinstance(v, Upload) for v in data.values()):
                 body, content_type = _multipart(data)
             else:

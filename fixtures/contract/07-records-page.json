@@ -1,0 +1,77 @@
+{
+  "name": "records-page",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/memories/1/records?page=2&page_size=4",
+    "headers": {
+      "Authorization": "Bearer <token>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "page": 2,
+      "page_size": 4,
+      "total": 10,
+      "records": [
+        {
+          "id": 5,
+          "memory_id": 1,
+          "source": "エラーコード：Ｅ０１",
+          "trans": "Error code: E01",
+          "context": "",
+          "created_by": "admin",
+          "modified_by": "admin",
+          "date_created": "2026-11-02T13:00:00Z",
+          "last_modified": "2026-11-03T13:00:00Z",
+          "reliability": 4,
+          "validated": false,
+          "ref_count": 0
+        },
+        {
+          "id": 6,
+          "memory_id": 1,
+          "source": "ＡＢＣモードで印刷します。",
+          "trans": "Printing in ABC mode.",
+          "context": "",
+          "created_by": "admin",
+          "modified_by": "admin",
+          "date_created": "2026-11-02T14:00:00Z",
+          "last_modified": "2026-11-03T14:00:00Z",
+          "reliability": 5,
+          "validated": false,
+          "ref_count": 1
+        },
+        {
+          "id": 7,
+          "memory_id": 1,
+          "source": "ひらがなのテスト",
+          "trans": "Hiragana test",
+          "context": "",
+          "created_by": "admin",
+          "modified_by": "admin",
+          "date_created": "2026-11-02T15:00:00Z",
+          "last_modified": "2026-11-03T15:00:00Z",
+          "reliability": 6,
+          "validated": true,
+          "ref_count": 2
+        },
+        {
+          "id": 8,
+          "memory_id": 1,
+          "source": "<b>警告</b>：カバーを開けないでください。",
+          "trans": "<b>Warning</b>: do not open the cover.",
+          "context": "",
+          "created_by": "admin",
+          "modified_by": "admin",
+          "date_created": "2026-11-02T16:00:00Z",
+          "last_modified": "2026-11-03T16:00:00Z",
+          "reliability": 7,
+          "validated": false,
+          "ref_count": 3
+        }
+      ]
+    }
+  }
+}

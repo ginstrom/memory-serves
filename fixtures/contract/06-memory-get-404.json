@@ -1,0 +1,20 @@
+{
+  "name": "memory-get-404",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/memories/99",
+    "headers": {
+      "Authorization": "Bearer <token>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "There is no memory with ID 99."
+      }
+    }
+  }
+}

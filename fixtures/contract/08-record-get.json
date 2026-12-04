@@ -1,0 +1,28 @@
+{
+  "name": "record-get",
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/memories/1/records/3",
+    "headers": {
+      "Authorization": "Bearer <token>"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": 3,
+      "memory_id": 1,
+      "source": "プリンターの電源を入れてください。",
+      "trans": "Please turn on the printer.",
+      "context": "",
+      "created_by": "admin",
+      "modified_by": "admin",
+      "date_created": "2026-11-02T11:00:00Z",
+      "last_modified": "2026-11-03T11:00:00Z",
+      "reliability": 2,
+      "validated": false,
+      "ref_count": 2
+    }
+  }
+}

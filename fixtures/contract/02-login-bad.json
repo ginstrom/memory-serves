@@ -1,0 +1,21 @@
+{
+  "name": "login-bad",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/login",
+    "headers": {},
+    "body": {
+      "username": "translator",
+      "password": "wrong-pass"
+    }
+  },
+  "response": {
+    "status": 401,
+    "body": {
+      "error": {
+        "code": "unauthenticated",
+        "message": "User name or password incorrect."
+      }
+    }
+  }
+}

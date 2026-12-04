@@ -1,0 +1,23 @@
+{
+  "name": "record-update-404",
+  "request": {
+    "method": "PUT",
+    "path": "/api/v1/memories/1/records/999",
+    "headers": {
+      "Authorization": "Bearer <token>"
+    },
+    "body": {
+      "source": "存在しない",
+      "trans": "Does not exist"
+    }
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "There is no record with ID 999 in memory 1."
+      }
+    }
+  }
+}
