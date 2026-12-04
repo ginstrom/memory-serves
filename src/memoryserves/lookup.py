@@ -14,8 +14,10 @@ reach ``min_score``:
   found. An entry of length ``L`` matches with at most ``k`` edits, where ``k`` is the most
   ``min_score`` allows at that length. Split into ``k + 1`` pieces, at least one piece must then
   occur unchanged in the query (each edit touches at most one piece), so an entry with no piece
-  in the query is skipped without running ``subscore``. An entry longer than the query by more
-  than ``k`` is skipped too.
+  in the query is skipped without running ``subscore``. Each edit also spoils at most two of the
+  entry's ``L - 1`` bigrams, so an entry with fewer than ``L - 1 - 2k`` bigrams found in the
+  query is skipped too (the q-gram lemma). So is an entry longer than the query by more than
+  ``k``.
 
 Text with supplementary-plane characters (two UTF-16 units each, where Python counts one) goes
 through ``matching`` directly, which counts as Felix does.
@@ -112,6 +114,7 @@ def gloss(store, memory_id: int, query: str, min_score: float,
     for record_id, cmp, length in buckets.astral:
         groups.setdefault(length, []).append(((record_id,), (cmp,), False))
 
+    q_bigrams = {q[i : i + 2] for i in range(len(q) - 1)}
     found: list[tuple[int, float]] = []
     for length in sorted(groups, reverse=True):
         if length == 0:
@@ -125,9 +128,13 @@ def gloss(store, memory_id: int, query: str, min_score: float,
                 hits.extend((rid, 1.0) for rid, cmp in zip(ids, cmps, strict=True) if cmp in q)
                 continue
             filtered = plain and q_plain and edits + 1 <= length
+            needed = length - 1 - 2 * edits  # q-gram lemma: bigrams an alignment leaves intact
             for rid, cmp in zip(ids, cmps, strict=True):
-                if filtered and not any(piece in q for piece in _pieces(cmp, edits + 1)):
-                    continue
+                if filtered:
+                    if not any(piece in q for piece in _pieces(cmp, edits + 1)):
+                        continue
+                    if needed > 0 and sum(cmp[i : i + 2] in q_bigrams for i in range(length - 1)) < needed:
+                        continue
                 score = matching.subscore(cmp, q, min_score)
                 if score >= min_score:
                     hits.append((rid, score))

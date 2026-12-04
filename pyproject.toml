@@ -30,6 +30,7 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 markers = [
     "legacy_port: 2.x test not yet ported",
+    "bench: benchmark, run explicitly (python -m pytest -m bench tests/bench_search.py -s)",
 ]
 
 [tool.ruff]

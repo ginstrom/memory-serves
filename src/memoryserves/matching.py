@@ -231,8 +231,9 @@ def _sellers(needle, haystack) -> int:
         peq[ch] = peq.get(ch, 0) | (1 << i)
     vp, vn = mask, 0
     current = best = m
+    get = peq.get
     for ch in haystack:
-        eq = peq.get(ch, 0)
+        eq = get(ch, 0)
         xv = eq | vn
         xh = (((eq & vp) + vp) ^ vp) | eq
         ph = vn | (~(xh | vp) & mask)
@@ -241,7 +242,8 @@ def _sellers(needle, haystack) -> int:
             current += 1
         elif mh & high:
             current -= 1
-        best = min(best, current)
+        if current < best:  # noqa: PLR1730 - min() per character is measurably slower here
+            best = current
         ph = (ph << 1) & mask
         mh = (mh << 1) & mask
         vp = mh | (~(xv | ph) & mask)
