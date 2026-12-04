@@ -1,1 +1,561 @@
-"""Import of 2.x data (filled in by step 06)."""
+"""Import of Memory Serves 2.x data (contract C8, design 5.2.4).
+
+2.x kept its data in ``data.pk``, a Python 2 ``cPickle`` (protocol 2) of
+``{"memories", "users", "log", "next_id"}`` written by ``dataloader.do_save``, or, before that,
+in ``data.db``, a SQLAlchemy SQLite file. Its preferences were in ``prefs.pickle`` (protocol 0,
+written in Windows text mode by ``settings.serialize_prefs``) in the default data folder.
+
+**Never ``pickle.load``.** ``loads`` uses a restricted unpickler that resolves only the classes
+2.x put in those files; anything else raises ``pickle.UnpicklingError``.
+"""
+
+import io
+import logging
+import os
+import pickle
+import sqlite3
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from memoryserves.auth import PRIVILEGES, ROLES
+from memoryserves.model import (
+    LogEntry,
+    Memory,
+    Record,
+    User,
+    format_time,
+    parse_validated,
+    utc_now,
+)
+from memoryserves.store import Store
+
+__all__ = ["ImportReport", "LegacyImportError", "LegacyRecord", "banner", "loads", "run"]
+
+logger = logging.getLogger(__name__)
+
+
+class LegacyImportError(Exception):
+    """The 2.x data could not be imported. Nothing was written."""
+
+
+# ---------------------------------------------------------------------------- restricted unpickler
+
+
+class LegacyRecord:
+    """Stands in for 2.x ``model.MemoryRecord``. Pickles hold its state as ``(None, fields)``."""
+
+    __slots__ = ("fields",)
+
+    def __init__(self, fields: dict | None = None):
+        self.fields = fields if fields is not None else {}
+
+    def __setstate__(self, state):
+        if isinstance(state, tuple) and len(state) == 2:  # (__dict__, slots), from __getstate__
+            state = state[1]
+        if not isinstance(state, dict):
+            raise pickle.UnpicklingError(f"MemoryRecord state is a {type(state).__name__}, not a dict")
+        self.fields = state
+
+    def __repr__(self):
+        return f"LegacyRecord({self.fields!r})"
+
+
+def _allowed_globals() -> dict[tuple[str, str], Any]:
+    import copyreg
+    import datetime
+
+    allowed: dict[tuple[str, str], Any] = {
+        ("model", "MemoryRecord"): LegacyRecord,
+        ("MemoryServes.model", "MemoryRecord"): LegacyRecord,
+        ("datetime", "datetime"): datetime.datetime,
+        ("datetime", "date"): datetime.date,
+        ("copy_reg", "_reconstructor"): copyreg._reconstructor,
+        ("copyreg", "_reconstructor"): copyreg._reconstructor,
+    }
+    for name, cls in (("object", object), ("dict", dict), ("list", list), ("set", set), ("tuple", tuple)):
+        allowed["__builtin__", name] = cls
+        allowed["builtins", name] = cls
+    return allowed
+
+
+_ALLOWED = _allowed_globals()
+
+
+class _RestrictedUnpickler(pickle.Unpickler):
+    def find_class(self, module: str, name: str):
+        try:
+            return _ALLOWED[module, name]
+        except KeyError:
+            raise pickle.UnpicklingError(f"2.x data refers to {module}.{name}, which is not allowed") from None
+
+    def persistent_load(self, pid):
+        raise pickle.UnpicklingError("2.x data has a persistent id, which is not allowed")
+
+
+def _text(raw: bytes) -> str:
+    """A 2.x byte string as text: UTF-8 (as 2.x ``make_unicode``), else Latin-1."""
+    try:
+        return raw.decode("utf-8", "surrogatepass")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1")
+
+
+def _decoded(value):
+    """``value`` with every byte string (2.x ``str``) turned into text, recursively."""
+    if isinstance(value, bytes):
+        return _text(value)
+    if isinstance(value, dict):
+        return {_decoded(k): _decoded(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_decoded(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(_decoded(v) for v in value)
+    if isinstance(value, set | frozenset):
+        return {_decoded(v) for v in value}
+    if isinstance(value, LegacyRecord):
+        value.fields = _decoded(value.fields)
+    return value
+
+
+def loads(data: bytes, *, text_mode: bool = False):
+    """Unpickle 2.x data with the restricted unpickler; every string comes back as ``str``.
+
+    Python 2 ``str`` values are read as bytes (``encoding="bytes"``, which also keeps the
+    ``datetime`` states intact) and then decoded by ``_text``. ``text_mode`` undoes Windows text
+    mode (``\\r\\n`` back to ``\\n``) for a protocol 0 file written with ``open(name, "w")``.
+    """
+    if text_mode and not data.startswith(b"\x80"):
+        data = data.replace(b"\r\n", b"\n")
+    try:
+        loaded = _RestrictedUnpickler(io.BytesIO(data), encoding="bytes").load()
+    except pickle.UnpicklingError:
+        raise
+    except Exception as exc:  # truncated or malformed data, or a bad state for an allowed class
+        raise pickle.UnpicklingError(f"not a readable 2.x pickle: {exc}") from exc
+    return _decoded(loaded)
+
+
+# ---------------------------------------------------------------------------- the report (C8)
+
+
+@dataclass(frozen=True)
+class ImportReport:
+    source: Literal["data.pk", "data.db"]
+    memories: int
+    glossaries: int
+    records: int
+    users: int
+    imported_at: datetime
+
+    def as_setting(self) -> dict:
+        """The ``legacy_import_report`` setting."""
+        return {
+            "source": self.source,
+            "memories": self.memories,
+            "glossaries": self.glossaries,
+            "records": self.records,
+            "users": self.users,
+            "imported_at": format_time(self.imported_at),
+        }
+
+    def banner(self) -> str:
+        return banner(self.as_setting())
+
+
+BANNER = (
+    "Imported {memories} memories, {glossaries} glossaries, {records} records and {users} users "
+    "from Memory Serves 2.x on {date}. The original files were not changed."
+)
+
+
+def banner(report: Mapping[str, Any] | None) -> str | None:
+    """The C8 banner text for a ``legacy_import_report`` setting, or None without one."""
+    if not report:
+        return None
+    return BANNER.format(
+        memories=report.get("memories", 0),
+        glossaries=report.get("glossaries", 0),
+        records=report.get("records", 0),
+        users=report.get("users", 0),
+        date=str(report.get("imported_at", ""))[:10],
+    )
+
+
+# ---------------------------------------------------------------------------- reading 2.x files
+
+PICKLE_NAME = "data.pk"
+SQLITE_NAME = "data.db"
+PREFS_NAME = "prefs.pickle"
+
+_PRIVILEGE_KEYS = ("site_admin", "tm_create", "tm_read", "tm_update", "tm_delete",
+                   "rec_create", "rec_read", "rec_update", "rec_delete")  # fmt: skip
+
+
+def default_prefs_2x() -> dict:
+    """2.x ``settings.get_default_prefs`` (without ``data_folder``): every role, every privilege."""
+    return {
+        "normalize_case": True,
+        "normalize_hira": True,
+        "normalize_width": True,
+        "show_systray_icon": True,
+        "one_trans_per_source": False,
+        "user_privs": {role: dict.fromkeys(_PRIVILEGE_KEYS, True) for role in ("anon", "guest", "user", "admin")},
+    }
+
+
+def read_prefs(data_folder: Path) -> dict:
+    """2.x preferences: the defaults, updated (top level only, as 2.x did) from ``prefs.pickle``."""
+    prefs = default_prefs_2x()
+    path = Path(data_folder) / PREFS_NAME
+    if path.is_file():
+        loaded = loads(path.read_bytes(), text_mode=True)
+        if not isinstance(loaded, dict):
+            raise pickle.UnpicklingError(f"{path} holds a {type(loaded).__name__}, not a dict")
+        prefs.update(loaded)
+    return prefs
+
+
+def find_source(data_folder: Path, prefs: Mapping[str, Any]) -> Path | None:
+    """The 2.x data file to import, or None.
+
+    2.x saved ``data.pk`` in its preferences' ``data_folder`` and kept ``data.db`` in the default
+    folder (``loc.get_data_file``). ``data.pk`` wins over ``data.db``; each is looked for in the
+    folder 2.x used for it first, then in the other.
+    """
+    data_folder = Path(data_folder)
+    folders = [data_folder]
+    configured = prefs.get("data_folder")
+    if isinstance(configured, str) and configured and Path(configured).is_dir() and Path(configured) != data_folder:
+        folders.insert(0, Path(configured))
+    for folder in folders:
+        if (folder / PICKLE_NAME).is_file():
+            return folder / PICKLE_NAME
+    for folder in reversed(folders):
+        if (folder / SQLITE_NAME).is_file():
+            return folder / SQLITE_NAME
+    return None
+
+
+@dataclass
+class _Data:
+    """2.x data as plain dicts, before mapping: what ``data.pk`` or ``data.db`` held."""
+
+    memories: list[dict] = field(default_factory=list)  # each with "id" and "records" (a list of dicts)
+    users: list[dict] = field(default_factory=list)
+    log: list[dict] = field(default_factory=list)
+
+
+def _record_fields(raw, memory_id) -> dict:
+    if isinstance(raw, LegacyRecord):
+        fields = dict(raw.fields)
+    elif isinstance(raw, dict):  # 2.x dataloader.massage_records accepted dicts too
+        fields = dict(raw)
+    else:
+        raise TypeError(f"memory {memory_id} has a record of type {type(raw).__name__}")
+    return fields
+
+
+def read_pickle(path: Path) -> _Data:
+    data = loads(Path(path).read_bytes())
+    if not isinstance(data, dict) or not isinstance(data.get("memories"), dict):
+        raise TypeError(f"{path} is not a Memory Serves 2.x data file")
+    result = _Data()
+    for key, mem in data["memories"].items():
+        if not isinstance(mem, dict):
+            raise TypeError(f"memory {key!r} is a {type(mem).__name__}, not a dict")
+        memory_id = int(key)  # 2.x looked memories up by this key (connection strings name it)
+        records = mem.get("records") or {}
+        values = records.values() if isinstance(records, dict) else records
+        result.memories.append({**mem, "id": memory_id, "records": [_record_fields(r, memory_id) for r in values]})
+    users = data.get("users") or {}
+    for key, user in (users.items() if isinstance(users, dict) else enumerate(users)):
+        if not isinstance(user, dict):
+            raise TypeError(f"user {key!r} is a {type(user).__name__}, not a dict")
+        result.users.append({"id": key, **user})
+    result.log = [entry for entry in (data.get("log") or []) if isinstance(entry, dict)]
+    return result
+
+
+def read_sqlite(path: Path) -> _Data:
+    """The older SQLAlchemy ``data.db``, opened read-only so it can't change."""
+    uri = Path(path).resolve().as_uri() + "?mode=ro"
+    con = sqlite3.connect(uri, uri=True)
+    try:
+        con.text_factory = bytes
+
+        def rows(table: str) -> list[dict]:
+            if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                return []
+            cur = con.execute(f'SELECT * FROM "{table}" ORDER BY id')
+            names = [d[0] for d in cur.description]
+            return [{n: _text(v) if isinstance(v, bytes) else v for n, v in zip(names, row, strict=True)} for row in cur]
+
+        result = _Data()
+        by_id = {}
+        for mem in rows("memories"):
+            mem["records"] = []
+            by_id[mem["id"]] = mem
+            result.memories.append(mem)
+        orphans = []
+        for rec in rows("records"):
+            mem = by_id.get(rec.get("memory_id"))
+            if mem is None:
+                orphans.append(rec)
+            else:
+                mem["records"].append(rec)
+        result.users = rows("users")
+        result.log = rows("log")
+    finally:
+        con.close()
+    for rec in orphans:
+        logger.warning("Legacy import: record %s names memory %s, which doesn't exist; skipped",
+                       rec.get("id"), rec.get("memory_id"))  # fmt: skip
+    return result
+
+
+# ---------------------------------------------------------------------------- mapping to C2
+
+
+def _str(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return _text(value)
+    return value if isinstance(value, str) else str(value)
+
+
+_SAFE_LOCAL = datetime(2000, 1, 1)  # astimezone() fails before 1970 on Windows; its offset stands in
+
+
+def legacy_time(value) -> datetime | None:
+    """A 2.x time as aware UTC, whole seconds; None if there is none or it can't be read.
+
+    2.x times are naive server-local times (``datetime``, SQLite text, 2.x ``"Y/m/d H:M:S"``
+    text, or a time tuple, which 2.x ``massage_dates`` also accepted).
+    """
+    if value is None or value == "":
+        return None
+    when = None
+    if isinstance(value, datetime):
+        when = value
+    elif isinstance(value, date):
+        when = datetime(value.year, value.month, value.day)
+    elif isinstance(value, tuple | list) and len(value) >= 3:
+        try:
+            when = datetime(*(int(v) for v in value[:6]))
+        except (TypeError, ValueError):
+            when = None
+    elif isinstance(value, str):
+        for parse in (lambda s: datetime.strptime(s, "%Y/%m/%d %H:%M:%S"), datetime.fromisoformat):
+            try:
+                when = parse(value.strip())
+                break
+            except ValueError:
+                continue
+    if when is None:
+        logger.warning("Legacy import: can't read the time %r; left empty", value)
+        return None
+    if when.tzinfo is None:
+        try:
+            when = when.astimezone()  # naive = this computer's local time
+        except (OSError, OverflowError, ValueError):  # before 1970 on Windows
+            when = when.replace(tzinfo=_SAFE_LOCAL.astimezone().tzinfo)
+    return when.astimezone(UTC).replace(microsecond=0)
+
+
+def _int(value, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+class _Mapper:
+    """Turns ``_Data`` into C2 rows, repairing what 2.x allowed and 3.0 doesn't."""
+
+    def __init__(self, one_trans: bool):
+        self.one_trans = one_trans
+        self.notes: list[str] = []  # becomes the import's log entries
+
+    def note(self, message: str) -> None:
+        logger.warning("Legacy import: %s", message)
+        self.notes.append(message)
+
+    def memory(self, mem: dict) -> Memory:
+        memtype = _str(mem.get("memtype")) or "m"
+        if memtype not in ("m", "g"):
+            self.note(f"memory {mem['id']} has type {memtype!r}; imported as a memory")
+            memtype = "m"
+        name = _str(mem.get("name"))
+        if not name:
+            name = f"Memory {mem['id']}"
+            self.note(f"memory {mem['id']} has no name; named {name!r}")
+        return Memory(
+            id=int(mem["id"]), name=name, memtype=memtype, creator=_str(mem.get("creator")),
+            created_on=legacy_time(mem.get("created_on")), client=_str(mem.get("client")),
+            source_language=_str(mem.get("source_language")), target_language=_str(mem.get("target_language")),
+            notes=_str(mem.get("notes")), modified_by=_str(mem.get("modified_by")),
+            modified_on=legacy_time(mem.get("modified_on")),
+        )  # fmt: skip
+
+    def record(self, rec: dict, memory_id: int) -> Record:
+        return Record(
+            id=_int(rec.get("id")), memory_id=memory_id, source=_str(rec.get("source")), trans=_str(rec.get("trans")),
+            context=_str(rec.get("context")), created_by=_str(rec.get("created_by")),
+            modified_by=_str(rec.get("modified_by")), date_created=legacy_time(rec.get("date_created")),
+            last_modified=legacy_time(rec.get("last_modified")),
+            reliability=min(9, max(0, _int(rec.get("reliability")))),
+            validated=parse_validated(rec.get("validated")), ref_count=max(0, _int(rec.get("ref_count"))),
+        )  # fmt: skip
+
+    def records(self, data: _Data) -> list[Record]:
+        """Every record with a valid key; ids repaired; one per key (the latest modified)."""
+        records = []
+        for mem in data.memories:
+            for raw in mem["records"]:
+                rec = self.record(raw, int(mem["id"]))
+                if not rec.source or not rec.trans:
+                    self.note(f"record {rec.id} in memory {rec.memory_id} has an empty source or translation; skipped")
+                    continue
+                records.append(rec)
+        kept: dict[tuple, Record] = {}
+        for rec in records:
+            key = (rec.memory_id, rec.source) if self.one_trans else (rec.memory_id, rec.source, rec.trans)
+            other = kept.get(key)
+            if other is None:
+                kept[key] = rec
+                continue
+            newer, older = (rec, other) if self._newer(rec, other) else (other, rec)
+            kept[key] = newer
+            self.note(f"record {older.id} in memory {older.memory_id} has the same key as record {newer.id}, "
+                      f"which was modified later; skipped")  # fmt: skip
+        result = sorted(kept.values(), key=lambda r: (r.memory_id, r.id))
+        seen: set[int] = set()
+        next_id = max((r.id for r in result), default=0) + 1
+        for rec in result:
+            if rec.id <= 0 or rec.id in seen:
+                self.note(f"record {rec.id} in memory {rec.memory_id} has a missing or repeated id; given id {next_id}")
+                rec.id, next_id = next_id, next_id + 1
+            seen.add(rec.id)
+        return result
+
+    @staticmethod
+    def _newer(a: Record, b: Record) -> bool:
+        floor = datetime.min.replace(tzinfo=UTC)
+        return (a.last_modified or floor, a.id) > (b.last_modified or floor, b.id)
+
+    def users(self, data: _Data) -> list[User]:
+        users: list[User] = []
+        names: set[str] = set()
+        for raw in sorted(data.users, key=lambda u: _int(u.get("id"))):
+            name = _str(raw.get("name"))
+            user_id = _int(raw.get("id"))
+            if not name or name in names or user_id <= 0:
+                self.note(f"user {user_id} ({name!r}) has a missing or repeated name or id; skipped")
+                continue
+            role = _str(raw.get("role"))
+            if role not in ROLES:
+                self.note(f"user {name!r} has the unknown role {role!r}; imported as 'user'")
+                role = "user"
+            names.add(name)
+            users.append(User(id=user_id, name=name, role=role, password_hash="md5$" + _str(raw.get("password")).lower(),
+                              ip=_str(raw.get("ip"))))  # fmt: skip
+        return users
+
+    @staticmethod
+    def log(data: _Data) -> list[LogEntry]:
+        return [
+            LogEntry(id=i, severity=_str(e.get("severity")) or "info", at=legacy_time(e.get("when")),
+                     message=_str(e.get("message")), user=_str(e.get("user")))
+            for i, e in enumerate(data.log, start=1)
+        ]  # fmt: skip
+
+
+def privileges_from(user_privs) -> dict[str, dict[str, bool]]:
+    """2.x ``user_privs`` filled out to every C4 role and privilege; anything missing is False."""
+    user_privs = user_privs if isinstance(user_privs, dict) else {}
+    result = {}
+    for role in ROLES:
+        granted = user_privs.get(role)
+        granted = granted if isinstance(granted, dict) else {}
+        result[role] = {priv: bool(granted.get(priv, False)) for priv in PRIVILEGES}
+    return result
+
+
+# ---------------------------------------------------------------------------- run (C8)
+
+
+def _remove_db(path: Path) -> None:
+    for name in (path, Path(f"{path}-wal"), Path(f"{path}-shm"), Path(f"{path}-journal")):
+        name.unlink(missing_ok=True)
+
+
+def run(data_folder: Path, store_path: Path) -> ImportReport | None:
+    """Import 2.x data from ``data_folder`` into a new store at ``store_path`` (contract C8).
+
+    Returns None if there is no 2.x data. Otherwise the store is written to
+    ``store_path.with_suffix(".db.importing")`` and renamed when complete. On any failure this
+    raises ``LegacyImportError``, removes the partial file and leaves ``store_path`` absent. The
+    2.x files are only read: never written, renamed or deleted.
+    """
+    data_folder, store_path = Path(data_folder), Path(store_path)
+    try:
+        prefs = read_prefs(data_folder)
+    except (OSError, pickle.UnpicklingError) as exc:
+        raise LegacyImportError(f"Could not read the 2.x preferences in {data_folder}: {exc}") from exc
+    source = find_source(data_folder, prefs)
+    if source is None:
+        return None
+    if store_path.exists():
+        raise LegacyImportError(f"{store_path} already exists; the 2.x data was not imported into it")
+    importing = store_path.with_suffix(".db.importing")
+    _remove_db(importing)
+    store = None
+    try:
+        data = read_pickle(source) if source.name == PICKLE_NAME else read_sqlite(source)
+        one_trans = bool(prefs.get("one_trans_per_source"))
+        mapper = _Mapper(one_trans)
+        memories = [mapper.memory(m) for m in data.memories]
+        records = mapper.records(data)
+        users = mapper.users(data)
+        log = mapper.log(data)
+        report = ImportReport(
+            source=source.name, memories=sum(m.memtype == "m" for m in memories),
+            glossaries=sum(m.memtype == "g" for m in memories), records=len(records), users=len(users),
+            imported_at=utc_now(),
+        )  # fmt: skip
+        next_log_id = len(log) + 1
+        for note in [*mapper.notes, f"{report.banner()} Source: {source}"]:
+            log.append(LogEntry(id=next_log_id, severity="info", at=report.imported_at, message=note, user=""))
+            next_log_id += 1
+        settings = {
+            "normalize_case": bool(prefs.get("normalize_case")),
+            "normalize_width": bool(prefs.get("normalize_width")),
+            "normalize_hira": bool(prefs.get("normalize_hira")),
+            "one_trans_per_source": one_trans,
+            "show_systray_icon": bool(prefs.get("show_systray_icon", True)),
+            "privileges": privileges_from(prefs.get("user_privs")),
+            "data_folder": str(store_path.parent),
+            "legacy_import_report": report.as_setting(),
+        }
+        store = Store.open(importing)
+        store.bulk_load(memories, records, users, settings, log)
+        store.close()
+        store = None
+        if Path(f"{importing}-wal").exists() and Path(f"{importing}-wal").stat().st_size:
+            raise LegacyImportError(f"{importing} was not checkpointed")
+        _remove_db(Path(f"{importing}-wal"))
+        _remove_db(Path(f"{importing}-shm"))
+        os.replace(importing, store_path)
+    except Exception as exc:
+        if store is not None:
+            store.close()
+        _remove_db(importing)
+        if isinstance(exc, LegacyImportError):
+            raise
+        raise LegacyImportError(f"Could not import the Memory Serves 2.x data in {source}: {exc}") from exc
+    logger.info("%s", report.banner())
+    return report
