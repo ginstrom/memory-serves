@@ -747,14 +747,36 @@ def test_retry_after_fixing_the_data_switches_to_normal_mode(tmp_path, clients):
 def test_retry_is_only_offered_on_the_server_computer(tmp_path, clients):
     """In import-failed mode there are no users, so the server computer stands in for an admin."""
     client = clients(write_corrupt(tmp_path / "data"))
+    token = client.get("/").csrf_token()  # a valid session token, taken on the server computer
+    assert token
     client.remote_addr = "192.168.0.9"
     page = client.get("/")
     assert "Retry import" not in page.text
     assert "on the computer that runs Memory Serves" in page.text
     write_2x(client.state.data_folder)
-    response = client.post("/admin/importlegacy", {"csrf_token": "x"})
+    response = client.post("/admin/importlegacy", {"csrf_token": token})
     assert response.status == 403
+    assert REFUSED_REMOTE in response.text
     assert client.state.store is None
+    assert not (client.state.data_folder / "memoryserves.db").exists()
+
+
+REFUSED_REMOTE = "Only an admin, or a browser on the computer that runs Memory Serves, can import 2.x data."
+
+
+def test_remote_import_into_an_empty_server_needs_a_site_admin(tmp_path, clients):
+    folder = tmp_path / "data"
+    client = clients(folder.mkdir() or folder)
+    token = client.get("/users/welcome").csrf_token()
+    assert token
+    write_2x(folder)
+    client.remote_addr = "192.168.0.9"
+    old = client.state.store
+    response = client.post("/admin/importlegacy", {"csrf_token": token})
+    assert response.status == 403
+    assert REFUSED_REMOTE in response.text
+    assert client.state.store is old
+    assert old.list_memories() == [] and old.list_users() == []
 
 
 def test_admin_import_refuses_a_server_with_data(tmp_path, clients):
