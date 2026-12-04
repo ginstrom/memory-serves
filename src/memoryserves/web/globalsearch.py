@@ -9,11 +9,10 @@ import logging
 
 import cherrypy
 
-from memoryserves import search
+from memoryserves import export, search
 from memoryserves.model import utc_now
 from memoryserves.presentation import render
 from memoryserves.web import context as ctx
-from memoryserves.web import downloads
 from memoryserves.web.search import as_list, filter_links, query_string, querylink
 
 logger = logging.getLogger(__name__)
@@ -117,7 +116,7 @@ class GlobalSearch:
     @ctx.requires_priv("tm_read", "rec_read")
     def download(self, queryfilters=None):
         records = search.search_records(self.store, None, as_list(queryfilters))
-        content = downloads.felix_xml(records, is_memory=True, creator=ctx.attribution(self.state),
-                                      created_on=utc_now())
-        downloads.download_headers(cherrypy.response.headers, search.make_xml_filename("search_results", True))
+        content = export.felix_xml_bytes(sorted(records, key=lambda r: r.id), is_memory=True,
+                                         creator=ctx.attribution(self.state), created_on=utc_now())
+        export.download_headers(cherrypy.response.headers, search.make_xml_filename("search_results", True))
         return content

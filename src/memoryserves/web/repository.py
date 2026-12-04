@@ -9,11 +9,11 @@ import logging
 
 import cherrypy
 
-from memoryserves import search
+from memoryserves import export, search
 from memoryserves.model import Memory, percent_validated, reliability_stats, utc_now
 from memoryserves.presentation import format_num, render
 from memoryserves.web import context as ctx
-from memoryserves.web import downloads, mem_parser
+from memoryserves.web import mem_parser
 from memoryserves.web.language import LANG_CODES, get_codes
 from memoryserves.web.search import as_list, filter_links, querylink
 
@@ -287,9 +287,9 @@ class Repository:
         memory = self.get_memory(memid)
         queryfilters = as_list(queryfilters)
         records = search.search_records(self.store, memory.id, queryfilters)
-        content = downloads.felix_xml(records, is_memory=self.memtype == "m",
-                                      creator=ctx.attribution(self.state), created_on=utc_now())
-        downloads.download_headers(cherrypy.response.headers, search.make_xml_filename("search_results", True))
+        content = export.felix_xml_bytes(sorted(records, key=lambda r: r.id), is_memory=self.memtype == "m",
+                                         creator=ctx.attribution(self.state), created_on=utc_now())
+        export.download_headers(cherrypy.response.headers, search.make_xml_filename("search_results", True))
         return content
 
     # ------------------------------------------------------------------------ replace
@@ -364,11 +364,16 @@ class Repository:
     @ctx.requires_priv("tm_read", "rec_read")
     def download(self, memid):
         memory = self.get_memory(memid)
-        records = self.store.find_records(memory.id, lambda r: True, None)
-        content = downloads.felix_xml(records, is_memory=memory.memtype == "m", creator=memory.creator,
-                                      created_on=memory.created_on)
-        downloads.download_headers(cherrypy.response.headers, search.make_xml_filename(memory.name, memory.memtype == "m"))
+        content, filename = export.felix_xml(self.store, memory.id)
+        export.download_headers(cherrypy.response.headers, filename)
         return content
+
+    @cherrypy.expose
+    @ctx.requires_priv("site_admin")
+    def downloadall(self):
+        """Every memory and glossary as one ZIP of Felix XML files (the same on /memories and /glossaries)."""
+        export.download_headers(cherrypy.response.headers, export.ALL_ZIP_NAME, "application/zip")
+        return export.all_zip(self.store)
 
     def tmx_language_page(self, memory: Memory, languages):
         context = self.page_context("Select Languages for TMX file :: Memory Serves")
@@ -379,9 +384,8 @@ class Repository:
         return render("download_tmx.html", context)
 
     def tmx_download(self, memory: Memory, src_code: str, trans_code: str) -> bytes:
-        records = self.store.find_records(memory.id, lambda r: True, None)
-        content = downloads.tmx(records, source_language=src_code, target_language=trans_code)
-        downloads.download_headers(cherrypy.response.headers, search.make_tmx_filename(memory.name))
+        content, filename = export.tmx(self.store, memory.id, src_code, trans_code)
+        export.download_headers(cherrypy.response.headers, filename)
         return content
 
     @cherrypy.expose  # also /download-tmx

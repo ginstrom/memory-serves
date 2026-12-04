@@ -55,6 +55,9 @@ ${msg}
 <ul>
     <li><a href="/${dirname}/add">Upload a ${type_name.lower()}</a></li>
     <li><a href="/${dirname}/create">Create a new ${type_name.lower()}</a></li>
+% if can("site_admin"):
+    <li><a href="/${dirname}/downloadall">Download everything (ZIP)</a></li>
+% endif
 </ul>
 
 </%def>

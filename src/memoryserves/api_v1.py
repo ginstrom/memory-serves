@@ -486,7 +486,6 @@ def concordance(call: Call, memory_id: int):
 
 
 FORMATS = ("felix", "tmx")
-ALL_ZIP_NAME = "memory-serves-export.zip"
 
 
 def export_memory(call: Call, memory_id: int):
@@ -511,7 +510,7 @@ def export_memory(call: Call, memory_id: int):
 
 def export_all(call: Call):
     call.require("site_admin")
-    return 200, Download(export.all_zip(call.store), ALL_ZIP_NAME, "application/zip")
+    return 200, Download(export.all_zip(call.store), export.ALL_ZIP_NAME, "application/zip")
 
 
 # ---------------------------------------------------------------------------- routing

@@ -1,8 +1,10 @@
 """Web UI features on the store (step 05, R4): pages, attribution, preferences, connection
 strings, the legacy banner, upload/download, search and replace, users and the log."""
 
+import io
 import re
 import xml.etree.ElementTree as ET
+import zipfile
 
 import pytest
 
@@ -300,6 +302,50 @@ def test_download_tmx_asks_for_unknown_languages(app_client, store, glossary):
     response = app_client.get(f"/glossaries/submittmx/{glossary.id}", {"source": "EN-US", "trans": "JA"})
     assert ".tmx" in response.header("Content-Disposition")
     assert store.get_memory(glossary.id).source_language == ""  # downloading doesn't edit the glossary
+
+
+def link_hrefs(html):
+    return re.findall(r'href="([^"]+)"', html)
+
+
+def test_the_view_page_download_links_download(app_client, store, admin, memory):
+    add_record(store, memory, "<b>a</b>", "x")
+    app_client.login("admin", PASSWORD)
+    links = [h for h in link_hrefs(app_client.get(f"/memories/view/{memory.id}").text) if "download" in h]
+    assert links == [f"/memories/download/{memory.id}", f"/memories/download-tmx/{memory.id}"]
+    felix = app_client.get(links[0])
+    assert felix.header("Content-Type") == "application/xml; charset=utf-8"
+    assert felix.header("Content-Disposition").startswith('attachment; filename="Mem.ftm"')
+    assert len(list(ET.fromstring(felix.body).iter("record"))) == 1
+    assert app_client.get(links[1]).header("Content-Disposition").startswith('attachment; filename="Mem.tmx"')
+
+
+def test_the_admin_sees_a_download_everything_zip_link_that_works(app_client, store, admin, memory, glossary):
+    add_record(store, memory, "a", "b")
+    app_client.login("admin", PASSWORD)
+    for page in ("/memories/", "/glossaries/"):
+        assert page + "downloadall" in link_hrefs(app_client.get(page).text)
+        assert "Download everything (ZIP)" in app_client.get(page).text
+    response = app_client.get("/memories/downloadall")
+    assert response.status == 200
+    assert response.header("Content-Type") == "application/zip"
+    assert "memory-serves-export.zip" in response.header("Content-Disposition")
+    assert zipfile.ZipFile(io.BytesIO(response.body)).namelist() == ["Mem.ftm", "Gloss.fgloss"]
+
+
+def test_a_non_admin_has_no_zip_link_and_cannot_download_it(app_client, store, admin, memory):
+    store.create_user("ann", "user", auth.hash_password(PASSWORD))
+    app_client.login("ann", PASSWORD)
+    assert "downloadall" not in app_client.get("/memories/").text
+    response = app_client.get("/memories/downloadall")
+    assert response.status == 303 and response.location.startswith("/users/login")  # like any missing privilege
+    app_client.logout()
+    assert app_client.get("/glossaries/downloadall").status == 303  # anon too
+
+
+def test_felix_xml_of_a_missing_memory_redirects_with_an_error(app_client, store, admin):
+    app_client.login("admin", PASSWORD)
+    assert app_client.get("/memories/download/99").location == "/memories/"
 
 
 # ---------------------------------------------------------------------------- search and replace
