@@ -96,7 +96,7 @@ def test_api_sets_no_cookies_and_ignores_csrf(api, mem):
 
 
 def test_unknown_v1_path_is_json_404(api):
-    for path in ("/nothing", "/memories/1/export", "/memories/abc", "", "/export/all.zip"):
+    for path in ("/nothing", "/memories/1/exports", "/memories/abc", "", "/export/all"):
         response = api.call("GET", f"{V1}{path}")
         assert response.status == 404, path
         assert error_of(response) == "not_found"

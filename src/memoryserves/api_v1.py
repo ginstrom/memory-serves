@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 import cherrypy
 
-from memoryserves import __version__, auth, lookup, settings
+from memoryserves import __version__, auth, export, lookup, settings
 from memoryserves.model import Memory, Record, format_time, parse_time
 from memoryserves.store import KeyConflict, NotFound
 
@@ -42,6 +42,15 @@ _MEMORY_INPUT_TEXT = ("name", "creator", "client", "notes", "source_language", "
 _MEMORY_INPUT_TIMES = ("created_on", "modified_on")
 _RECORD_INPUT_TEXT = ("source", "trans", "context", "created_by", "modified_by")
 _RECORD_INPUT_TIMES = ("date_created", "last_modified")
+
+
+@dataclass
+class Download:
+    """A handler's file answer: sent as an attachment, not as JSON."""
+
+    data: bytes
+    filename: str
+    content_type: str
 
 
 class ApiError(Exception):
@@ -476,6 +485,35 @@ def concordance(call: Call, memory_id: int):
     return 200, {"records": [record_json(records[rid]) for rid in ids if rid in records]}
 
 
+FORMATS = ("felix", "tmx")
+ALL_ZIP_NAME = "memory-serves-export.zip"
+
+
+def export_memory(call: Call, memory_id: int):
+    call.require("tm_read")
+    fmt = call.params.get("format")
+    if fmt not in FORMATS:  # missing, empty, repeated (a list) or unknown
+        raise bad_request("'format' must be 'felix' or 'tmx'.")
+    call.memory(memory_id)
+    try:
+        if fmt == "felix":
+            data, name = export.felix_xml(call.store, memory_id)
+        else:
+            data, name = export.tmx(call.store, memory_id)
+    except export.LanguagesRequired as exc:
+        raise ApiError(409, "languages_required",
+                       "The memory has no source and target language codes for TMX. "
+                       "Set its languages, or download the TMX from the web interface.") from exc
+    except NotFound:  # deleted since the check above
+        raise _no_memory(memory_id) from None
+    return 200, Download(data, name, "application/xml")
+
+
+def export_all(call: Call):
+    call.require("site_admin")
+    return 200, Download(export.all_zip(call.store), ALL_ZIP_NAME, "application/zip")
+
+
 # ---------------------------------------------------------------------------- routing
 
 _ID = r"([0-9]{1,18})"
@@ -493,6 +531,8 @@ ROUTES: list[tuple[re.Pattern, dict[str, Callable]]] = [
     (re.compile(rf"/memories/{_ID}/search"), {"POST": search}),
     (re.compile(rf"/memories/{_ID}/gloss"), {"POST": gloss}),
     (re.compile(rf"/memories/{_ID}/concordance"), {"POST": concordance}),
+    (re.compile(rf"/memories/{_ID}/export"), {"GET": export_memory}),
+    (re.compile(r"/export/all\.zip"), {"GET": export_all}),
 ]  # fmt: skip
 
 
@@ -530,6 +570,14 @@ def _send(status: int, body: bytes) -> bytes:
     return body
 
 
+def _send_download(download: Download) -> bytes:
+    response = cherrypy.serving.response
+    response.status = 200
+    response.headers["Cache-Control"] = "no-store"
+    export.download_headers(response.headers, download.filename, download.content_type)
+    return download.data
+
+
 def _error(error: ApiError) -> bytes:
     if error.status == 405:
         allowed = error.message.rsplit("use ", 1)[-1].rstrip(".")
@@ -556,6 +604,8 @@ def dispatch(state, path: str, params: dict) -> bytes:
                 if user is None:
                     raise auth.Unauthenticated
         status, body = handler(Call(state, user, token, params), *ids)
+        if isinstance(body, Download):
+            return _send_download(body)
         return _send(status, b"" if body is None else _dumps(body))
     except ApiError as error:
         return _error(error)
