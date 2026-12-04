@@ -70,6 +70,17 @@ def test_the_required_exchanges_are_all_there():
         assert path.stem[3:] == json.loads(path.read_text(encoding="utf-8"))["name"], path.name
 
 
+def test_no_two_exchanges_share_a_request():
+    """felix-cat's FakeTransport picks the exchange by method, full path and body (headers are
+    not compared), so two exchanges with the same request would be ambiguous there."""
+    seen = {}
+    for path in exchange_files():
+        request = json.loads(path.read_text(encoding="utf-8"))["request"]
+        key = (request["method"], request["path"], json.dumps(request["body"], sort_keys=True))
+        assert key not in seen, f"{path.name} has the same request as {seen.get(key)}"
+        seen[key] = path.name
+
+
 def test_the_matcher_treats_any_as_a_wildcard_at_any_depth():
     assert matches({"a": [ANY, {"b": ANY}]}, {"a": [1, {"b": [2]}]}) == []
     assert matches({"a": 1}, {"a": 1, "b": 2}) != []

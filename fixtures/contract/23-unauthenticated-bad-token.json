@@ -2,7 +2,7 @@
   "name": "unauthenticated-bad-token",
   "request": {
     "method": "GET",
-    "path": "/api/v1/memories/1",
+    "path": "/api/v1/memories/2",
     "headers": {
       "Authorization": "Bearer not-a-real-token"
     },

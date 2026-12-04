@@ -2,7 +2,7 @@
   "name": "record-delete-404",
   "request": {
     "method": "DELETE",
-    "path": "/api/v1/memories/1/records/16",
+    "path": "/api/v1/memories/1/records/999",
     "headers": {
       "Authorization": "Bearer <token>"
     },
@@ -13,7 +13,7 @@
     "body": {
       "error": {
         "code": "not_found",
-        "message": "There is no record with ID 16 in memory 1."
+        "message": "There is no record with ID 999 in memory 1."
       }
     }
   }
