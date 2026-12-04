@@ -936,3 +936,23 @@ def test_reset_admin_after_a_failed_import_says_why(tmp_path, monkeypatch, capsy
     assert cli.main(["reset-admin", "--data-folder", str(folder)]) == 1
     assert "could not import" in capsys.readouterr().err.lower()
     assert not (folder / "memoryserves.db").exists()
+
+
+# ---------------------------------------------------------------------------- review round 1
+
+
+def test_a_cyclic_prefs_pickle_is_an_import_error(tmp_path):
+    """A self-containing list (protocol 0) must not escape as RecursionError and stop the server."""
+    folder = write_2x(tmp_path / "data", prefs_values=False)
+    (folder / "prefs.pickle").write_bytes(b"(lp0\ng0\na.")
+    with pytest.raises(LegacyImportError):
+        legacy_import.run(folder, folder / "memoryserves.db")
+    assert not (folder / "memoryserves.db").exists()
+
+
+def test_a_stale_importing_file_that_cant_be_removed_is_an_import_error(tmp_path):
+    folder = write_2x(tmp_path / "data")
+    (folder / "memoryserves.db.importing").mkdir()  # can't be unlinked, like a locked file
+    with pytest.raises(LegacyImportError, match="importing"):
+        legacy_import.run(folder, folder / "memoryserves.db")
+    assert not (folder / "memoryserves.db").exists()

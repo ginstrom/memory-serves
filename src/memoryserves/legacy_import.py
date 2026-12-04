@@ -9,6 +9,7 @@ written in Windows text mode by ``settings.serialize_prefs``) in the default dat
 2.x put in those files; anything else raises ``pickle.UnpicklingError``.
 """
 
+import contextlib
 import io
 import logging
 import os
@@ -133,12 +134,11 @@ def loads(data: bytes, *, text_mode: bool = False):
     if text_mode and not data.startswith(b"\x80"):
         data = data.replace(b"\r\n", b"\n")
     try:
-        loaded = _RestrictedUnpickler(io.BytesIO(data), encoding="bytes").load()
+        return _decoded(_RestrictedUnpickler(io.BytesIO(data), encoding="bytes").load())
     except pickle.UnpicklingError:
         raise
-    except Exception as exc:  # truncated or malformed data, or a bad state for an allowed class
-        raise pickle.UnpicklingError(f"not a readable 2.x pickle: {exc}") from exc
-    return _decoded(loaded)
+    except Exception as exc:  # malformed data, a bad state for an allowed class, or a cycle
+        raise pickle.UnpicklingError(f"not a readable 2.x pickle: {exc!r}") from exc
 
 
 # ---------------------------------------------------------------------------- the report (C8)
@@ -524,7 +524,7 @@ def run(data_folder: Path, store_path: Path) -> ImportReport | None:
     data_folder, store_path = Path(data_folder), Path(store_path)
     try:
         prefs = read_prefs(data_folder)
-    except (OSError, pickle.UnpicklingError) as exc:
+    except Exception as exc:
         raise LegacyImportError(f"Could not read the 2.x preferences in {data_folder}: {exc}") from exc
     source = find_source(data_folder, prefs)
     if source is None:
@@ -532,9 +532,9 @@ def run(data_folder: Path, store_path: Path) -> ImportReport | None:
     if store_path.exists():
         raise LegacyImportError(f"{store_path} already exists; the 2.x data was not imported into it")
     importing = store_path.with_suffix(".db.importing")
-    remove_db(importing)
     store = None
     try:
+        remove_db(importing)  # a stale one from a crash
         data = read_pickle(source) if source.name == PICKLE_NAME else read_sqlite(source)
         one_trans = bool(prefs.get("one_trans_per_source"))
         mapper = _Mapper(one_trans)
@@ -574,7 +574,8 @@ def run(data_folder: Path, store_path: Path) -> ImportReport | None:
     except Exception as exc:
         if store is not None:
             store.close()
-        remove_db(importing)
+        with contextlib.suppress(OSError):
+            remove_db(importing)
         if isinstance(exc, LegacyImportError):
             raise
         raise LegacyImportError(f"Could not import the Memory Serves 2.x data in {source}: {exc}") from exc
