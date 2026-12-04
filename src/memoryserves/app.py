@@ -151,15 +151,45 @@ class ImportRefused(Exception):
     """The server already has data, so a 2.x import would mix with it."""
 
 
+def legacy_2x_folders(env=None) -> list[Path]:
+    """The folders 2.x kept its data in, in search order.
+
+    2.x (``loc.get_local_app_data_folder``) used ``%ProgramData%\\MemoryServes`` if that was a
+    folder, else ``%LOCALAPPDATA%\\MemoryServes`` of the user running it, with the data (and
+    ``prefs.pickle``) in its ``data`` subfolder. 3.0 may have made the ProgramData folder itself,
+    so both are searched for 2.x data, ProgramData first. Tests replace this function.
+    """
+    env = os.environ if env is None else env
+    return [Path(env[var]) / "MemoryServes" / "data" for var in ("ProgramData", "LOCALAPPDATA") if env.get(var)]
+
+
+def legacy_search_folders(data_folder: Path) -> list[Path]:
+    """Where to look for 2.x data: the data folder itself, then ``legacy_2x_folders``."""
+    return list(dict.fromkeys([Path(data_folder), *legacy_2x_folders()]))
+
+
+def find_legacy_folder(data_folder: Path) -> Path:
+    """The first of ``legacy_search_folders`` with 2.x data (or 2.x prefs that can't be read,
+    so the import fails loudly rather than skipping them); ``data_folder`` if none has any."""
+    for folder in legacy_search_folders(data_folder):
+        try:
+            if legacy_import.find_source(folder, legacy_import.read_prefs(folder)) is not None:
+                return folder
+        except Exception:  # noqa: BLE001 - unreadable 2.x prefs: import from here, and fail there
+            return folder
+    return Path(data_folder)
+
+
 def run_legacy_import_if_needed(data_folder: Path, store_path: Path) -> ImportReport | None:
     """Import 2.x data on first start (contract C8): only while ``store_path`` doesn't exist.
 
+    The 2.x data is looked for in ``data_folder``, then where 2.x kept it (``find_legacy_folder``).
     Returns the ``ImportReport``, or None if there was nothing to do. Raises
     ``LegacyImportError`` if the import failed; ``store_path`` is then still absent.
     """
     if Path(store_path).exists():
         return None
-    report = legacy_import.run(data_folder, store_path)
+    report = legacy_import.run(find_legacy_folder(data_folder), store_path)
     if report is not None:
         logger.info("%s", report.banner())
     return report
@@ -209,7 +239,7 @@ def import_into(state: AppState) -> ImportReport | None:
             legacy_import.remove_db(temp)
         except OSError as exc:
             raise LegacyImportError(f"Could not remove the leftover {temp}: {exc}") from exc
-        report = legacy_import.run(state.data_folder, temp)
+        report = legacy_import.run(find_legacy_folder(state.data_folder), temp)
         if report is None:
             return None
         _swap_in(state, temp, store_path)

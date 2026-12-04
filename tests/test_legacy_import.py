@@ -1014,8 +1014,8 @@ def test_the_import_log_has_one_summary_of_the_repairs(tmp_path, opened):
     _report, store, _records = imported_records(tmp_path, opened, data)
     summaries = [e.message for e in store.list_log() if e.message.startswith(SUMMARY)]
     assert summaries == [
-        f"{SUMMARY} 1 record without a source or translation skipped, 1 record with a repeated key skipped, "
-        "1 record id replaced, 1 memory renamed, 1 memory type changed, 0 users skipped, 1 user role changed."
+        (f"{SUMMARY} 1 record without a source or translation skipped, 1 record with a repeated key skipped, "
+         "1 record id replaced, 1 memory renamed, 1 memory type changed, 0 users skipped, 1 user role changed.")
     ]
     assert sum("has the same key" in e.message for e in store.list_log()) == 1  # per-item entries stay
 
@@ -1110,3 +1110,110 @@ def test_replaced_record_ids_start_at_the_2x_next_id(tmp_path, opened):
 def test_an_unreadable_next_id_is_ignored(tmp_path, opened):
     _report, store, _records = imported_records(tmp_path, opened, with_next_id("x", record(3, 1, "a", "b")))
     assert store.upsert_record(1, {"source": "new", "trans": "neu"})[0].id == 4
+
+
+# ---------------------------------------------------------------------------- where 2.x kept its data (first start)
+
+
+def test_2x_folders_mirror_loc_get_local_app_data_folder():
+    """2.x: ``%ProgramData%\\MemoryServes`` if that is a folder, else ``%LOCALAPPDATA%\\MemoryServes``
+    of the user running it; ``data`` below. Both are searched, ProgramData first."""
+    from memoryserves import app
+
+    env = {"ProgramData": r"D:\PD", "LOCALAPPDATA": r"D:\Users\taro\AppData\Local"}
+    assert app.legacy_2x_folders(env) == [
+        Path(r"D:\PD") / "MemoryServes" / "data", Path(r"D:\Users\taro\AppData\Local") / "MemoryServes" / "data",
+    ]  # fmt: skip
+    assert app.legacy_2x_folders({"LOCALAPPDATA": r"D:\L"}) == [Path(r"D:\L") / "MemoryServes" / "data"]
+    assert app.legacy_2x_folders({}) == []
+
+
+def test_tests_never_search_the_real_2x_folders():
+    from memoryserves import app
+
+    assert app.legacy_2x_folders() == []  # the autouse fixture in conftest.py
+
+
+@pytest.fixture
+def places(tmp_path, monkeypatch):
+    """The 3.0 data folder (empty) and stand-ins for the two 2.x folders."""
+    from memoryserves import app
+
+    data = tmp_path / "ProgramData" / "MemoryServes" / "data"
+    program_data = tmp_path / "pd-2x" / "MemoryServes" / "data"
+    local = tmp_path / "local-2x" / "MemoryServes" / "data"
+    monkeypatch.setattr(app, "legacy_2x_folders", lambda env=None: [program_data, local])
+    data.mkdir(parents=True)
+    return data, program_data, local
+
+
+def test_first_start_imports_from_localappdata_when_programdata_has_no_2x_data(places, opened):
+    from memoryserves import app
+
+    data, program_data, local = places
+    program_data.mkdir(parents=True)  # 2.x made it, or 3.0 did: no 2.x data in it either way
+    write_2x(local)
+    before = digests(local)
+    report = app.run_legacy_import_if_needed(data, data / app.STORE_NAME)
+    assert (report.source, report.records) == ("data.pk", 5)
+    store = opened(data / app.STORE_NAME)
+    assert store.get_setting("data_folder") == str(data)
+    assert any(str(local / "data.pk") in e.message for e in store.list_log())
+    assert digests(local) == before
+    assert not (local / app.STORE_NAME).exists()
+
+
+def test_first_start_prefers_programdata(places, opened):
+    from memoryserves import app
+
+    data, program_data, local = places
+    write_2x(program_data, one_memory(record(1, 1, "pd", "pd")))
+    write_2x(local)
+    assert app.run_legacy_import_if_needed(data, data / app.STORE_NAME).records == 1
+
+
+def test_first_start_prefers_2x_data_in_the_data_folder_itself(places):
+    from memoryserves import app
+
+    data, program_data, _local = places
+    write_2x(data, one_memory(record(1, 1, "a", "b"), record(2, 1, "c", "d")))
+    write_2x(program_data)
+    assert app.run_legacy_import_if_needed(data, data / app.STORE_NAME).records == 2
+
+
+def test_broken_2x_prefs_in_a_2x_folder_fail_the_import(places):
+    from memoryserves import app
+
+    data, program_data, local = places
+    program_data.mkdir(parents=True)
+    (program_data / "prefs.pickle").write_bytes(b"garbage")
+    write_2x(local)
+    with pytest.raises(legacy_import.LegacyImportError):
+        app.run_legacy_import_if_needed(data, data / app.STORE_NAME)
+
+
+def test_first_start_without_2x_data_anywhere(places):
+    from memoryserves import app
+
+    data, program_data, _local = places
+    program_data.mkdir(parents=True)
+    store, error = app.open_store(data, data / app.STORE_NAME)
+    try:
+        assert error is None and store.list_memories() == []
+    finally:
+        store.close()
+
+
+def test_admin_import_searches_the_2x_folders_too(places, clients):
+    data, _program_data, local = places
+    client = clients(data)
+    write_2x(local)
+    retry(client)
+    assert len(client.state.store.list_memories()) == 3
+
+
+def test_admin_import_names_every_folder_it_searched(places, clients):
+    data, program_data, local = places
+    client = clients(data)
+    response = retry(client)
+    assert f"No Memory Serves 2.x data found in {data}, {program_data} or {local}." in client.get(response.location).text

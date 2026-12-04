@@ -6,6 +6,7 @@ from http.cookies import SimpleCookie
 
 import pytest
 
+from memoryserves import app
 from memoryserves.store import Store
 
 AWAITING_PORT = "2.x test awaiting port"
@@ -16,6 +17,16 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.get_closest_marker("legacy_port"):
             item.add_marker(skip)
+
+
+_REAL_2X_FOLDERS = app.legacy_2x_folders
+
+
+@pytest.fixture(autouse=True)
+def no_real_2x_folders(monkeypatch):
+    """Never search this computer's %ProgramData% or %LOCALAPPDATA% for 2.x data
+    (``app.legacy_2x_folders`` still maps an ``env`` it is given)."""
+    monkeypatch.setattr(app, "legacy_2x_folders", lambda env=None: [] if env is None else _REAL_2X_FOLDERS(env))
 
 
 @pytest.fixture
