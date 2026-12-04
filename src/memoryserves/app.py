@@ -8,6 +8,7 @@ mounted at ``/``; later steps mount their applications next to it (step 07: ``/a
 application gets the same ``AppState``.
 """
 
+import contextlib
 import json
 import logging
 import logging.handlers
@@ -204,16 +205,39 @@ def import_into(state: AppState) -> ImportReport | None:
         if not store_is_empty(state.store):
             raise ImportRefused(EMPTY_ONLY)
         temp = store_path.with_name(IMPORT_TEMP_NAME)
-        legacy_import.remove_db(temp)
+        try:
+            legacy_import.remove_db(temp)
+        except OSError as exc:
+            raise LegacyImportError(f"Could not remove the leftover {temp}: {exc}") from exc
         report = legacy_import.run(state.data_folder, temp)
         if report is None:
             return None
+        _swap_in(state, temp, store_path)
         logger.info("%s", report.banner())
-        state.store.close()
-        legacy_import.remove_db(store_path)
+        return report
+
+
+def _swap_in(state: AppState, temp: Path, store_path: Path) -> None:
+    """Replace the (empty) open store with the imported file ``temp``.
+
+    On failure the store at ``store_path`` (the old one, unless the rename happened) is opened and
+    attached again, ``temp`` is removed, and ``LegacyImportError`` says what went wrong.
+    """
+    state.store.close()
+    try:
+        wal = Path(f"{store_path}-wal")
+        if wal.exists() and wal.stat().st_size:  # closing the last connection checkpoints it
+            raise OSError(f"{store_path} is still open elsewhere")
+        wal.unlink(missing_ok=True)
+        Path(f"{store_path}-shm").unlink(missing_ok=True)
         os.replace(temp, store_path)
         state.attach_store(Store.open(store_path))
-        return report
+    except Exception as exc:
+        logger.exception("Could not swap in the imported 2.x data")
+        state.attach_store(Store.open(store_path))
+        with contextlib.suppress(OSError):
+            legacy_import.remove_db(temp)
+        raise LegacyImportError(f"The 2.x data was imported but could not replace the empty store: {exc}") from exc
 
 
 def import_failed_api_error(state: AppState, method: str, path: str) -> tuple[int, dict] | None:

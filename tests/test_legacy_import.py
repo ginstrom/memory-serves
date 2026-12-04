@@ -956,3 +956,26 @@ def test_a_stale_importing_file_that_cant_be_removed_is_an_import_error(tmp_path
     with pytest.raises(LegacyImportError, match="importing"):
         legacy_import.run(folder, folder / "memoryserves.db")
     assert not (folder / "memoryserves.db").exists()
+
+
+def test_a_failed_swap_keeps_the_empty_store_working(tmp_path, clients, monkeypatch):
+    from memoryserves import app
+
+    folder = tmp_path / "data"
+    client = clients(folder.mkdir() or folder)
+    write_2x(folder)
+
+    real_replace = os.replace
+
+    def locked(src, dst):
+        if str(dst).endswith("memoryserves.db"):  # only the swap; the import's own rename works
+            raise PermissionError("the store file is in use")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(app.os, "replace", locked)
+    response = retry(client)
+    assert (response.status, response.location) == (303, "/")
+    assert "the store file is in use" in client.get("/users/welcome").text
+    assert client.state.store.list_memories() == []  # open and attached
+    assert (folder / "memoryserves.db").exists()
+    assert not [p.name for p in folder.iterdir() if "import" in p.name]
