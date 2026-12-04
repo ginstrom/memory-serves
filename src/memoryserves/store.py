@@ -229,12 +229,112 @@ def _row_user(row) -> User:
     return User(*(_dec(value) for value in row))
 
 
-class _MatchCache:
-    __slots__ = ("entries", "snapshot")
+def utf16_len(text: str) -> int:
+    """The length Felix sees: UTF-16 code units (a supplementary-plane character is two)."""
+    if text.isascii() or max(text) < "\U00010000":
+        return len(text)
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
-    def __init__(self, entries: dict[int, MatchEntry]):
-        self.entries = entries
+
+def _is_plain(text: str) -> bool:
+    """True if every character is one UTF-16 code unit, so ``len`` is Felix's length."""
+    return text.isascii() or max(text) < "\U00010000"
+
+
+class _Bucket:
+    """The cmp strings of one length, by record id, with a cached immutable snapshot."""
+
+    __slots__ = ("items", "snap")
+
+    def __init__(self):
+        self.items: dict[int, str] = {}
+        self.snap: tuple[tuple[int, ...], tuple[str, ...]] | None = None
+
+    def snapshot(self) -> tuple[tuple[int, ...], tuple[str, ...]]:
+        if self.snap is None:
+            self.snap = (tuple(self.items), tuple(self.items.values()))
+        return self.snap
+
+
+class MatchBuckets:
+    """One field's cmp strings grouped for the lookups' prefilters (an immutable snapshot).
+
+    ``plain`` maps a length to ``(record ids, cmps)`` for the strings whose characters are all
+    single UTF-16 units, so Python's ``len`` and character comparisons are Felix's. ``astral``
+    holds ``(record id, cmp, UTF-16 length)`` for the rest. Ids within a group are in no
+    particular order.
+    """
+
+    __slots__ = ("astral", "plain")
+
+    def __init__(self, plain: dict[int, tuple[tuple[int, ...], tuple[str, ...]]], astral: tuple):
+        self.plain = plain
+        self.astral = astral
+
+
+class _FieldIndex:
+    """One field's cmp strings by length (``_Bucket``) plus the non-plain ones."""
+
+    __slots__ = ("astral", "buckets")
+
+    def __init__(self):
+        self.buckets: dict[int, _Bucket] = {}
+        self.astral: dict[int, str] = {}
+
+    def add(self, record_id: int, cmp: str) -> None:
+        if _is_plain(cmp):
+            bucket = self.buckets.get(len(cmp))
+            if bucket is None:
+                bucket = self.buckets[len(cmp)] = _Bucket()
+            bucket.items[record_id] = cmp
+            bucket.snap = None
+        else:
+            self.astral[record_id] = cmp
+
+    def remove(self, record_id: int, cmp: str) -> None:
+        if _is_plain(cmp):
+            bucket = self.buckets[len(cmp)]
+            del bucket.items[record_id]
+            bucket.snap = None
+            if not bucket.items:
+                del self.buckets[len(cmp)]
+        else:
+            del self.astral[record_id]
+
+    def snapshot(self) -> MatchBuckets:
+        plain = {length: bucket.snapshot() for length, bucket in self.buckets.items()}
+        astral = tuple((rid, cmp, utf16_len(cmp)) for rid, cmp in self.astral.items())
+        return MatchBuckets(plain, astral)
+
+
+class _MatchCache:
+    """A memory's match entries by id, plus each field's length index."""
+
+    __slots__ = ("entries", "fields", "snapshot")
+
+    def __init__(self):
+        self.entries: dict[int, MatchEntry] = {}
+        self.fields = (_FieldIndex(), _FieldIndex())  # source, trans
         self.snapshot: tuple[MatchEntry, ...] | None = None
+
+    def put(self, entry: MatchEntry) -> None:
+        record_id = entry[0]
+        old = self.entries.get(record_id)
+        if old == entry:
+            return
+        for index, field in enumerate(self.fields, start=1):
+            if old is not None:
+                field.remove(record_id, old[index])
+            field.add(record_id, entry[index])
+        self.entries[record_id] = entry
+        self.snapshot = None
+
+    def drop(self, record_id: int) -> None:
+        old = self.entries.pop(record_id, None)
+        if old is not None:
+            for index, field in enumerate(self.fields, start=1):
+                field.remove(record_id, old[index])
+            self.snapshot = None
 
 
 class _CacheBuild:
@@ -571,6 +671,22 @@ class Store:
                     return cache.snapshot
             self._build_cache(memory_id)
 
+    def match_buckets(self, memory_id: int, field: str) -> MatchBuckets:
+        """The memory's ``source`` or ``trans`` cmp strings grouped by length (an immutable
+        snapshot), for the lookups' length prefilters. Extra to C2. ``NotFound`` for an
+        unknown memory."""
+        index = ("source", "trans").index(field)
+        while True:
+            with self._cache_lock:
+                cache = self._caches.get(memory_id)
+                if cache is not None:
+                    return cache.fields[index].snapshot()
+            self._build_cache(memory_id)
+
+    def normalize(self, text: str) -> str:
+        """``text`` normalized as the match cache normalizes records (current settings)."""
+        return self._normalize(text)
+
     def _build_cache(self, memory_id: int) -> None:
         """Build the memory's cache, or wait for the build another thread has started.
 
@@ -596,19 +712,19 @@ class Store:
             if not con.execute("SELECT 1 FROM memories WHERE id = ?", (memory_id,)).fetchone():
                 raise NotFound(f"memory {memory_id}")
             norm = build.normalize
-            entries = {}
+            cache = _MatchCache()
             for record_id, source, trans in con.execute(
                 "SELECT id, source, trans FROM records WHERE memory_id = ? ORDER BY id", (memory_id,)
             ):
-                entries[record_id] = (record_id, norm(_dec(source)), norm(_dec(trans)))
+                cache.put((record_id, norm(_dec(source)), norm(_dec(trans))))
             with self._cache_lock:
                 if not build.cancelled:
                     for action, item in build.pending:
                         if action == "put":
-                            entries[item.id] = (item.id, norm(item.source), norm(item.trans))
+                            cache.put((item.id, norm(item.source), norm(item.trans)))
                         else:
-                            entries.pop(item, None)
-                    self._caches[memory_id] = _MatchCache(entries)
+                            cache.drop(item)
+                    self._caches[memory_id] = cache
         finally:
             with self._cache_lock:
                 if self._builds.get(memory_id) is build:
@@ -644,11 +760,9 @@ class Store:
         with self._cache_lock:
             cache = self._caches.get(record.memory_id)
             if cache is not None:
-                if self._normalize is norm:
-                    cache.entries[record.id] = entry
-                else:  # the settings changed meanwhile (then the cache is new; rare)
-                    cache.entries[record.id] = (record.id, self._normalize(record.source), self._normalize(record.trans))
-                cache.snapshot = None
+                if self._normalize is not norm:  # the settings changed meanwhile (rare)
+                    entry = (record.id, self._normalize(record.source), self._normalize(record.trans))
+                cache.put(entry)
             elif (build := self._builds.get(record.memory_id)) is not None:
                 build.pending.append(("put", record))
 
@@ -656,8 +770,7 @@ class Store:
         with self._cache_lock:
             cache = self._caches.get(memory_id)
             if cache is not None:
-                if cache.entries.pop(record_id, None) is not None:
-                    cache.snapshot = None
+                cache.drop(record_id)
             elif (build := self._builds.get(memory_id)) is not None:
                 build.pending.append(("drop", record_id))
 
