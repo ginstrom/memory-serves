@@ -1,11 +1,11 @@
-#coding: UTF8
+"""2.x ``TMX.validator`` tests, ported to ``memoryserves.tmx.validator`` (step 08).
 
-from memoryserves_2x.TMX import validator
-from io import StringIO as si
-from ..compat import raises
+The module takes bytes instead of a file object, and ``rule_1_1_xml_compliance`` returns the
+root element for ``rule_2_general_structure``."""
+
 import pytest
 
-pytestmark = pytest.mark.legacy_port
+from memoryserves.tmx import validator
 
 SAMPLEDOC = r"""<?xml version="1.0"?>
 <!-- Example of TMX document -->
@@ -78,74 +78,47 @@ SAMPLEDOC = r"""<?xml version="1.0"?>
 
 class TestSampleDoc:
     def test_validate_data(self):
-        assert validator.validate_data(si(SAMPLEDOC)), "Sample file should validate"
+        assert validator.validate_data(SAMPLEDOC.encode()), "Sample file should validate"
+
     def test_rule_1_1_xml_compliance(self):
-        assert validator.rule_1_1_xml_compliance(si(SAMPLEDOC)), "Sample file should validate"
+        assert validator.rule_1_1_xml_compliance(SAMPLEDOC.encode()).tag == "tmx"
+
     def test_rule_1_2_character_encoding(self):
-        assert validator.rule_1_2_character_encoding(si(SAMPLEDOC)), "Sample file should validate"
+        assert validator.rule_1_2_character_encoding(SAMPLEDOC.encode()), "Sample file should validate"
+
     def test_rule_2_general_structure(self):
-        assert validator.rule_2_general_structure(si(SAMPLEDOC)), "Sample file should validate"
+        assert validator.rule_2_general_structure(validator.rule_1_1_xml_compliance(SAMPLEDOC.encode()))
+
 
 class TestRuleCharacterEncoding:
     def test_utf16(self):
-        text = chr(0xFF) + chr(0xFE) + chr(0x34) + chr(0x02)
-        assert validator.rule_1_2_character_encoding(si(text)), text.decode("utf-16").encode("utf-8")
+        assert validator.rule_1_2_character_encoding(bytes([0xFF, 0xFE, 0x34, 0x02]))
+
     def test_utf8(self):
-        text = "日本語"
-        assert validator.rule_1_2_character_encoding(si(text)), text.decode("utf-16").encode("utf-8")
-    @raises(validator.TmxValidationError)
+        assert validator.rule_1_2_character_encoding("日本語".encode())
+
     def test_sjis(self):
-        text = "日本語".encode("sjis")
-        validator.rule_1_2_character_encoding(si(text))
+        with pytest.raises(validator.TmxValidationError):
+            validator.rule_1_2_character_encoding("日本語".encode("sjis"))
+
+
+def structure(body: str):
+    text = f'''<?xml version="1.0"?>
+    <!-- Example of TMX document -->
+    {body}'''
+    return validator.rule_2_general_structure(validator.rule_1_1_xml_compliance(text.encode()))
+
 
 class TestRuleGeneralStructure:
     def test_basic(self):
-        text = """<?xml version="1.0"?>
-    <!-- Example of TMX document -->
-    <tmx version="1.4">
-    <header></header>
-    <body></body>
-    </tmx>"""
-        validator.rule_2_general_structure(si(text))
+        assert structure('<tmx version="1.4"><header></header><body></body></tmx>')
 
-    @raises(validator.TmxValidationError)
-    def test_no_root(self):
-        text = """<?xml version="1.0"?>
-    <!-- Example of TMX document -->
-    <not_tmx>
-    <header></header>
-    <body></body>
-    </not_tmx>"""
-        validator.rule_2_general_structure(si(text))
-
-    @raises(validator.TmxValidationError)
-    def test_three_children(self):
-        text = """<?xml version="1.0"?>
-    <!-- Example of TMX document -->
-    <tmx version="1.4">
-    <header></header>
-    <body></body>
-    <other></other>
-    </tmx>"""
-        validator.rule_2_general_structure(si(text))
-
-    @raises(validator.TmxValidationError)
-    def test_no_header(self):
-        text = """<?xml version="1.0"?>
-    <!-- Example of TMX document -->
-    <tmx version="1.4">
-    <not_header></not_header>
-    <body></body>
-    </tmx>"""
-        validator.rule_2_general_structure(si(text))
-
-    @raises(validator.TmxValidationError)
-    def test_no_body(self):
-        text = """<?xml version="1.0"?>
-    <!-- Example of TMX document -->
-    <tmx version="1.4">
-    <header></header>
-    <not_body></not_body>
-    </tmx>"""
-        validator.rule_2_general_structure(si(text))
-
+    @pytest.mark.parametrize("body", [
+        "<not_tmx><header></header><body></body></not_tmx>",
+        '<tmx version="1.4"><header></header><body></body><other></other></tmx>',
+        '<tmx version="1.4"><not_header></not_header><body></body></tmx>',
+        '<tmx version="1.4"><header></header><not_body></not_body></tmx>',
+    ], ids=["no_root", "three_children", "no_header", "no_body"])
+    def test_bad_structure(self, body):
+        with pytest.raises(validator.TmxValidationError):
+            structure(body)

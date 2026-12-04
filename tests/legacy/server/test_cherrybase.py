@@ -1,8 +1,8 @@
-"""2.x ``cherrybase`` tests, ported to ``memoryserves.web.context``, ``web.downloads`` and
+"""2.x ``cherrybase`` tests, ported to ``memoryserves.web.context``, ``export`` and
 ``auth`` (step 05).
 
 ``cherrybase`` was split: request helpers are ``web.context``, the Felix XML helpers
-(``to_date``, ``replacer``) are ``web.downloads``, user roles and attribution are ``auth``
+(``to_date``, ``replacer``) are ``export``, user roles and attribution are ``auth``
 (``role_for``, ``attribute_user``). Messages are now ``(kind, text)`` pairs rendered escaped,
 not HTML strings, and the log goes to the store. 2.x named anonymous edits after the server's
 computer name when the client IP was the server's own (``Ryan``/``Ryan-PC`` in these tests);
@@ -16,7 +16,7 @@ import pytest
 
 from memoryserves import auth
 from memoryserves.model import User
-from memoryserves.web import downloads
+from memoryserves import export
 
 
 class TestGetUserRole:
@@ -36,14 +36,14 @@ def test_log_mem_failure(app_client, store):
 
 class TestToDate:
     def test_datetime(self):
-        assert downloads.to_date(datetime.datetime(2009, 10, 10, 11, 11, 11)) == "2009/10/10 11:11:11"
+        assert export.to_date(datetime.datetime(2009, 10, 10, 11, 11, 11)) == "2009/10/10 11:11:11"
 
     def test_aware_utc_is_shown_in_local_time(self):
         when = datetime.datetime(2009, 10, 10, 11, 11, 11, tzinfo=datetime.UTC)
-        assert downloads.to_date(when) == when.astimezone().strftime("%Y/%m/%d %H:%M:%S")
+        assert export.to_date(when) == when.astimezone().strftime("%Y/%m/%d %H:%M:%S")
 
     def test_none_is_now(self):
-        assert downloads.to_date(None).startswith(str(datetime.date.today().year))
+        assert export.to_date(None).startswith(str(datetime.date.today().year))
 
 
 class TestMessages:
@@ -68,16 +68,16 @@ class TestInitContext:
 
 class TestReplacer:
     def test_empty(self):
-        assert downloads.replacer("") == ""
+        assert export.replacer("") == ""
 
     def test_normal(self):
-        assert downloads.replacer("foo") == "foo"
+        assert export.replacer("foo") == "foo"
 
     def test_tab(self):
-        assert downloads.replacer("\t") == "&#9;"
+        assert export.replacer("\t") == "&#9;"
 
     def test_japanese(self):
-        assert downloads.replacer("日本語") == "日本語"
+        assert export.replacer("日本語") == "日本語"
 
 
 class TestLog:
