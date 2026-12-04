@@ -614,3 +614,21 @@ def test_concordance_first_20_by_id(api, store, mem):
 
 def test_concordance_of_a_missing_memory_is_404(api):
     assert api.call("POST", f"{V1}/memories/4/concordance", {"query": "x"}).status == 404
+
+
+def test_the_api_reads_the_store_and_tokens_per_request(app_client, mem, tmp_path):
+    # Step 06 replaces state.store and state.tokens at runtime (a retried import).
+    from memoryserves.store import Store
+
+    api = Api(app_client)
+    assert [m["name"] for m in api.call("GET", f"{V1}/memories").json["memories"]] == ["Main"]
+    other = Store.open(tmp_path / "other.db")
+    try:
+        other.create_memory({"name": "Imported", "memtype": "g"})
+        app_client.state.store = None
+        assert api.call("GET", f"{V1}/memories").status == 500
+        app_client.state.store = other
+        app_client.state.tokens = auth.TokenStore(other)
+        assert [m["name"] for m in api.call("GET", f"{V1}/memories").json["memories"]] == ["Imported"]
+    finally:
+        other.close()

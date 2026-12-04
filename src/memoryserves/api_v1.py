@@ -517,7 +517,10 @@ def dispatch(state, path: str, params: dict) -> bytes:
     request = cherrypy.serving.request
     try:
         handler, ids = route(request.method, path)
-        if state.store is None and handler is not info:  # C8 import-failed mode
+        # C8 import-failed mode. STEP 06 HOOK: when step 06 lands, the second to land makes this
+        # call 06's check (``app.import_failed_api_error()``) here, keeping GET /info exempt;
+        # tests/test_api_v1.py::test_import_failed_mode pins the response.
+        if state.store is None and handler is not info:
             raise ApiError(500, "internal", IMPORT_FAILED)
         user = token = None
         if handler is not info:
@@ -546,7 +549,11 @@ def gone() -> bytes:
 
 
 class ApiRoot:
-    """Mounted at ``/api``: v1 under ``/api/v1/``, 410 for every other ``/api/`` path."""
+    """Mounted at ``/api``: v1 under ``/api/v1/``, 410 for every other ``/api/`` path.
+
+    Holds the ``AppState`` only: ``state.store`` and ``state.tokens`` are read per request,
+    because step 06 replaces them at runtime (retry import) and the store may be None.
+    """
 
     def __init__(self, state):
         self.state = state
