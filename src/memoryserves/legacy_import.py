@@ -124,17 +124,19 @@ def _decoded(value):
     return value
 
 
-def loads(data: bytes, *, text_mode: bool = False):
+def loads(data: bytes, *, text_mode: bool = False, decode: bool = True):
     """Unpickle 2.x data with the restricted unpickler; every string comes back as ``str``.
 
     Python 2 ``str`` values are read as bytes (``encoding="bytes"``, which also keeps the
     ``datetime`` states intact) and then decoded by ``_text``. ``text_mode`` undoes Windows text
     mode (``\\r\\n`` back to ``\\n``) for a protocol 0 file written with ``open(name, "w")``.
+    With ``decode=False`` byte strings stay bytes.
     """
     if text_mode and not data.startswith(b"\x80"):
         data = data.replace(b"\r\n", b"\n")
     try:
-        return _decoded(_RestrictedUnpickler(io.BytesIO(data), encoding="bytes").load())
+        value = _RestrictedUnpickler(io.BytesIO(data), encoding="bytes").load()
+        return _decoded(value) if decode else value
     except pickle.UnpicklingError:
         raise
     except Exception as exc:  # malformed data, a bad state for an allowed class, or a cycle
@@ -209,14 +211,35 @@ def default_prefs_2x() -> dict:
     }
 
 
+PATH_ENCODING = "mbcs"  # the Windows ANSI code page, which 2.x used for byte-string paths
+
+
+def path_text(raw: bytes) -> str:
+    """A 2.x byte-string path as text: the ANSI code page (cp932 on Japanese Windows), else as ``_text``."""
+    try:
+        return raw.decode(PATH_ENCODING)
+    except (UnicodeDecodeError, LookupError):  # undecodable, or no "mbcs" codec off Windows
+        return _text(raw)
+
+
 def read_prefs(data_folder: Path) -> dict:
-    """2.x preferences: the defaults, updated (top level only, as 2.x did) from ``prefs.pickle``."""
+    """2.x preferences: the defaults, updated (top level only, as 2.x did) from ``prefs.pickle``.
+
+    A byte-string ``data_folder`` is decoded with ``path_text``; every other string as ``_text``.
+    """
     prefs = default_prefs_2x()
     path = Path(data_folder) / PREFS_NAME
     if path.is_file():
-        loaded = loads(path.read_bytes(), text_mode=True)
-        if not isinstance(loaded, dict):
-            raise pickle.UnpicklingError(f"{path} holds a {type(loaded).__name__}, not a dict")
+        raw = loads(path.read_bytes(), text_mode=True, decode=False)
+        if not isinstance(raw, dict):
+            raise pickle.UnpicklingError(f"{path} holds a {type(raw).__name__}, not a dict")
+        folder = raw.get(b"data_folder", raw.get("data_folder"))
+        try:
+            loaded = _decoded(raw)
+        except Exception as exc:  # a cycle
+            raise pickle.UnpicklingError(f"{path} is not a readable 2.x pickle: {exc!r}") from exc
+        if isinstance(folder, bytes):
+            loaded["data_folder"] = path_text(folder)
         prefs.update(loaded)
     return prefs
 

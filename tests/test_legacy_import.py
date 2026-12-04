@@ -1035,3 +1035,43 @@ def test_admin_import_logs_the_banner_once(tmp_path, clients):
     banner = client.state.store.get_setting("legacy_import_report")
     text = legacy_import.banner(banner)
     assert sum(e.message.startswith(text) for e in client.state.store.list_log()) == 1
+
+
+def cp932_prefs_folder(tmp_path):
+    """2.x on Japanese Windows: ``data_folder`` a byte string in the ANSI code page (cp932)."""
+    elsewhere = write_2x(tmp_path / "データ", prefs_values=False)
+    default = tmp_path / "default"
+    default.mkdir()
+    raw = str(elsewhere).encode("cp932")
+    with pytest.raises(UnicodeDecodeError):
+        raw.decode("utf-8")
+    (default / "prefs.pickle").write_bytes(dumps0(prefs(data_folder=raw), text_mode=True))
+    return default, elsewhere
+
+
+def test_a_byte_string_data_folder_is_decoded_with_the_ansi_code_page(tmp_path, monkeypatch):
+    monkeypatch.setattr(legacy_import, "PATH_ENCODING", "cp932")  # "mbcs" on a Japanese Windows
+    default, elsewhere = cp932_prefs_folder(tmp_path)
+    assert legacy_import.read_prefs(default)["data_folder"] == str(elsewhere)
+    report = legacy_import.run(default, default / "memoryserves.db")
+    assert (report.source, report.records) == ("data.pk", 5)
+
+
+def test_a_data_folder_the_code_page_cannot_decode_falls_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(legacy_import, "PATH_ENCODING", "ascii")
+    default, elsewhere = cp932_prefs_folder(tmp_path)
+    assert legacy_import.read_prefs(default)["data_folder"] == str(elsewhere).encode("cp932").decode("latin-1")
+
+
+def test_a_data_folder_without_the_code_page_falls_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(legacy_import, "PATH_ENCODING", "no-such-codec")
+    default, elsewhere = cp932_prefs_folder(tmp_path)
+    assert legacy_import.read_prefs(default)["data_folder"] == str(elsewhere).encode("cp932").decode("latin-1")
+
+
+def test_other_prefs_strings_are_not_decoded_with_the_code_page(tmp_path, monkeypatch):
+    monkeypatch.setattr(legacy_import, "PATH_ENCODING", "cp932")
+    folder = tmp_path / "default"
+    folder.mkdir()
+    (folder / "prefs.pickle").write_bytes(dumps0(prefs(note="データ".encode("cp932")), text_mode=True))
+    assert legacy_import.read_prefs(folder)["note"] == "データ".encode("cp932").decode("latin-1")
