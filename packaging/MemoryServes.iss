@@ -17,8 +17,9 @@
 ; - Inno reuses 2.1.3's uninstall log (unins000.dat) and appends 3.0's records to it, so uninstalling
 ;   3.0 would also delete everything 2.1.3 installed, including its settings.cfg in
 ;   %LOCALAPPDATA%\MemoryServes. The [Code] section keeps settings.cfg across an uninstall. The other
-;   2.1.3 files that go (its program files, media\, modules\, licence files) come back when 2.1.3 is
-;   installed again, which is how to roll back.
+;   2.1.3 files that go (its program files, media\, the installed files in modules\, licence files)
+;   come back when 2.1.3 is installed again, which is how to roll back. The modules\*.pyo files 2.1.3
+;   compiled at run time aren't in the log, so they and the modules\ folder stay.
 ; - A running Memory Serves is stopped by [Code] (PrepareToInstall, and the uninstall step), not by
 ;   Restart Manager, which can't close the tray app's hidden window: 3.0 gets a WM_CLOSE (its clean
 ;   Quit), anything that doesn't exit, and 2.1.3 (it has no quit hook), is ended with taskkill /F.
