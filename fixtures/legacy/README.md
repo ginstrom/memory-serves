@@ -3,6 +3,11 @@
 Used by `tests/test_legacy_import.py` (step 06, contract C8). Tests copy a fixture folder into
 `tmp_path` before importing it; the files here are never opened for writing.
 
+The 2.1.3 sources that used to be in this repository's `legacy/` folder were removed in step 09.
+Wherever these notes or the scripts say `legacy/MemoryServes`, check out the source commit named in
+`PROVENANCE.md` and use its `companion-tools/memoryserves/MemoryServes` folder instead. The
+committed fixtures below don't need it.
+
 | Folder | Made by | Source | Memories | Glossaries | Records | Users |
 |---|---|---|---|---|---|---|
 | `v2-data-db/` | `make_data_db.py` (Python 3) | `data.db` | 2 | 1 | 5 | 3 |
@@ -26,8 +31,8 @@ unsalted MD5 hex; the import keeps them as `md5$<hex>`.
 
 ## `v2-data-db/` and `v2-testdata-db/`
 
-Real 2.x SQLite files from the archive (`legacy/MemoryServes/data/data.db` and
-`legacy/MemoryServes/testdata.db`, 11,264 bytes each, made by 2.x's SQLAlchemy). The archive's
+Real 2.x SQLite files from the archive (`data/data.db` and
+`testdata.db` of the 2.1.3 sources, 11,264 bytes each, made by 2.x's SQLAlchemy). The archive's
 `data.db` is schema only, so `make_data_db.py` copies it and adds rows with Python 3 `sqlite3`
 in the forms 2.x's SQLAlchemy wrote them (naive local times as text, booleans as 0/1, MD5
 passwords): memories 1 and 2 and glossary 5, records 1-4 and 9 (Japanese, half- and full-width

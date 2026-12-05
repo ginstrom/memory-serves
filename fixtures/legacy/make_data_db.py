@@ -1,4 +1,4 @@
-"""Make the ``data.db`` fixtures from the real 2.x SQLite files in ``legacy/MemoryServes/``.
+"""Make the ``data.db`` fixtures from the real 2.x SQLite files in the 2.1.3 sources.
 
 The archive's ``data/data.db`` is an empty 2.x database (schema only, made by 2.x's SQLAlchemy
 ``metadata.create_all``). ``v2-data-db/data.db`` is a copy of it with rows added here through
@@ -6,8 +6,10 @@ plain SQLite, in the forms 2.x's SQLAlchemy wrote them: times as naive local ``Y
 HH:MM:SS[.ffffff]`` text, booleans as 0/1, passwords as unsalted MD5 hex. ``testdata.db`` (one
 memory, no records or users, an older schema) is copied unchanged to ``v2-testdata-db/data.db``.
 
-Run once from the repository root (``py -3.12 fixtures/legacy/make_data_db.py``); it refuses to
-overwrite existing fixtures. Expected counts are in ``README.md``.
+The 2.1.3 sources were removed from this repository in step 09 (see ``PROVENANCE.md``): check out
+the commit it names and pass the folder ``companion-tools/memoryserves/MemoryServes`` as the one
+argument. Run it from the repository root (``py -3.12 fixtures/legacy/make_data_db.py <folder>``);
+it refuses to overwrite existing fixtures. Expected counts are in ``README.md``.
 """
 
 import hashlib
@@ -17,7 +19,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ARCHIVE = ROOT / "legacy" / "MemoryServes"
+ARCHIVE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "legacy" / "MemoryServes"  # removed in step 09
 HERE = Path(__file__).resolve().parent
 
 PASSWORDS = {"admin": "admin-pass", "taro": "taro-pass", "guest": "guest-pass"}  # test values

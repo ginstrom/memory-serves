@@ -1,6 +1,6 @@
 # Provenance
 
-Memory Serves 3.x is a port of Memory Serves 2.1.3. The original sources are kept, unmodified, under `legacy/` until the port is finished.
+Memory Serves 3.x is a port of Memory Serves 2.1.3. The original sources were kept, unmodified, under `legacy/` while the port was written. Step 09 of the rescue plan removed that folder; the sources are at the commit below.
 
 ## Source
 
@@ -10,6 +10,7 @@ Memory Serves 3.x is a port of Memory Serves 2.1.3. The original sources are kep
   - `companion-tools/memoryserves/MemoryServes/` to `legacy/MemoryServes/`
   - `companion-tools/memoryservesexporter/` to `legacy/memoryservesexporter/`
 - Copied on: 2026-12-02 (commit `[MS-01]` "Import Memory Serves 2.1.3 and Exporter ...", the first commit of this repository)
+- Removed on: 2026-12-05 (step 09, `[MS-09]`). This repository's history still holds the copy (`git show 26d16f8:legacy/MemoryServes/...`), and the upstream commit above holds the originals.
 
 ## License
 
