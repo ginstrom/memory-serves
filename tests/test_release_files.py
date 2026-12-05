@@ -44,14 +44,17 @@ def test_writes_one_line_in_the_c9_format(shell, out_dir):
 
 
 @pytest.mark.parametrize("shell", SHELLS)
-def test_the_hash_equals_get_filehash(shell, out_dir):
+def test_works_when_get_filehash_is_unavailable(shell, out_dir):
+    # On GitHub's Windows runners, Windows PowerShell started from a PowerShell 7 step inherits
+    # PowerShell 7's module path and can't load Get-FileHash. The script must not depend on it.
     installer = out_dir / "MemoryServes-Setup-3.1.4.exe"
     installer.write_bytes(b"abc")
-    assert run(shell, "-Version", "3.1.4", "-OutDir", str(out_dir)).returncode == 0
-    expected = subprocess.run(
-        [shell, "-NoProfile", "-Command", f"(Get-FileHash -LiteralPath '{installer}' -Algorithm SHA256).Hash.ToLower()"],
-        check=True, capture_output=True, text=True, timeout=60,
-    ).stdout.strip()
+    command = ("function global:Get-FileHash { throw 'Get-FileHash is unavailable' }; "
+               f"& '{SCRIPT}' -Version 3.1.4 -OutDir '{out_dir}'; exit $LASTEXITCODE")
+    result = subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+                            check=False, capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr + result.stdout
+    expected = hashlib.sha256(b"abc").hexdigest()
     assert (out_dir / "SHA256SUMS.txt").read_text(encoding="ascii").split()[0] == expected
 
 

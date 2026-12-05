@@ -26,7 +26,12 @@ $installer = Join-Path $OutDir $installerName
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Installer not found: $installer" }
 
 # Everything is read before anything is written, so a failure leaves no partial output.
-$hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+# .NET, not Get-FileHash: Windows PowerShell started from a PowerShell 7 step (as on GitHub's
+# runners) inherits PowerShell 7's module path and can't load Get-FileHash.
+$sha = [Security.Cryptography.SHA256]::Create()
+$stream = [IO.File]::OpenRead($installer)
+try { $bytes = $sha.ComputeHash($stream) } finally { $stream.Dispose(); $sha.Dispose() }
+$hash = -join ($bytes | ForEach-Object { $_.ToString('x2') })
 
 $sumsPath = Join-Path $OutDir 'SHA256SUMS.txt'
 $utf8 = New-Object Text.UTF8Encoding $false
