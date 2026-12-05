@@ -38,7 +38,7 @@ Your data, and the log, are kept apart from the program, so an upgrade or an uni
 - Memories, glossaries and users: ``C:\ProgramData\MemoryServes\data\memoryserves.db``
 - Log: ``C:\ProgramData\MemoryServes\logs\memoryserves.log``
 
-You can choose another folder with the **Data folder** preference, or with ``--data-folder`` on the command line. Back up the data folder by copying ``memoryserves.db`` while Memory Serves isn't running, or use an export (:doc:`exporting`).
+You can choose another folder with the **Data folder** preference, or with ``--data-folder`` on the command line. The log then goes to a ``logs`` folder next to the custom data folder (for ``D:\TM\data``, ``D:\TM\logs``). The installer sets up permissions only for the default folders under ``C:\ProgramData``, so a custom data folder and its ``logs`` folder must be writable by the account that runs the server. Back up the data folder by copying ``memoryserves.db`` while Memory Serves isn't running, or use an export (:doc:`exporting`).
 
 The server also keeps compiled copies of its web page templates in ``%LOCALAPPDATA%\MemoryServes`` of the account that runs it. They can be deleted at any time; they are rebuilt when needed.
 

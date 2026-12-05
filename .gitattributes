@@ -16,4 +16,3 @@
 *.inv binary
 
 # The 2.1.3 provenance copy stays byte-for-byte as it was archived.
-legacy/** -text

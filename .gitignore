@@ -8,8 +8,7 @@ packaging/Output/
 .pytest_cache/
 .ruff_cache/
 .hypothesis/
-# Database files, except the committed fixtures and the legacy 2.x copy.
+# Database files, except the committed fixtures.
 *.db
 !fixtures/**/*.db
-!legacy/**/*.db
 docs/manual/_build/

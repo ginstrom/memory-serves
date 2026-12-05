@@ -29,7 +29,7 @@ These files were not copied because they are not worth porting:
 | `log.txt` | a runtime log |
 | `requirements.txt` | a dump of a whole development machine; the new dependency lists are `requirements.txt` and `requirements-dev.txt` at the repository root |
 
-`legacy/MemoryServes/data/data.db` and `legacy/MemoryServes/testdata.db` are kept because they may serve as 2.x SQLite fixtures. Nothing in `legacy/` is ever modified.
+`legacy/MemoryServes/data/data.db` and `legacy/MemoryServes/testdata.db` were kept because they serve as the basis of the 2.x SQLite fixtures (`fixtures/legacy/`). Nothing in `legacy/` was ever modified; the folder is gone (see "Removed on" above) and its last state is in commit `26d16f8` and its descendants up to step 09.
 
 The repository `README.md` and `.hgignore` files at `companion-tools/memoryserves/` were not part of the copied paths.
 
@@ -39,7 +39,7 @@ The 2.x code imports `edist` and `normalizer`, but neither is in the archive. Th
 
 ## Differences from the copy
 
-- `docs/manual/` holds a second copy of `legacy/MemoryServes/docs/` (the Sphinx sources of the 2.1.3 manual), as the starting point for the new manual.
+- `docs/manual/` started as a copy of `legacy/MemoryServes/docs/` (the Sphinx sources of the 2.1.3 manual; the original is in commit `26d16f8`), and is now the 3.x manual.
 - `tests/legacy/` holds the 2.x tests converted to pytest. Python 2 syntax was converted mechanically, imports of 2.x modules now name the placeholder package `memoryserves_2x` (see `tests/legacy/conftest.py`), and the tests for the pickle API were deleted.
 
 ## Vendored third-party files (step 05)
