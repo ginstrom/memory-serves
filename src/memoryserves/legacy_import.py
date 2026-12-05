@@ -183,9 +183,10 @@ ANON_SITE_ADMIN_NOTE = (
 )
 
 
-def banner(report: Mapping[str, Any] | None) -> str | None:
-    """The C8 banner text for a ``legacy_import_report`` setting, or None without one. When the
-    imported privileges gave ``anon`` ``site_admin`` it ends with ``ANON_SITE_ADMIN_NOTE``."""
+def banner(report: Mapping[str, Any] | None, anon_site_admin: bool | None = None) -> str | None:
+    """The C8 banner text for a ``legacy_import_report`` setting, or None without one. It ends with
+    ``ANON_SITE_ADMIN_NOTE`` when ``anon_site_admin`` is true; None (the log and the CLI summary) means
+    the report's import-time flag. The home page passes whether anon has site_admin now."""
     if not report:
         return None
     text = BANNER.format(
@@ -195,7 +196,9 @@ def banner(report: Mapping[str, Any] | None) -> str | None:
         users=report.get("users", 0),
         date=str(report.get("imported_at", ""))[:10],
     )
-    return text + ANON_SITE_ADMIN_NOTE if report.get("anon_site_admin") else text
+    if anon_site_admin is None:
+        anon_site_admin = bool(report.get("anon_site_admin"))
+    return text + ANON_SITE_ADMIN_NOTE if anon_site_admin else text
 
 
 # ---------------------------------------------------------------------------- reading 2.x files

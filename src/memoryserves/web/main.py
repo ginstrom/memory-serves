@@ -8,7 +8,7 @@ import logging
 
 import cherrypy
 
-from memoryserves import hosts, legacy_import
+from memoryserves import auth, hosts, legacy_import
 from memoryserves import settings as prefs
 from memoryserves.presentation import render
 from memoryserves.web import context as ctx
@@ -52,7 +52,9 @@ class Root:
             raise cherrypy.HTTPRedirect("/users/welcome", 303)
         context = ctx.init_context(self.state, title="Memory Serves :: Home")
         context["connection"] = f"{self.state.host}:{self.state.port}"
-        context["banner"] = legacy_import.banner(store.get_setting("legacy_import_report"))
+        # the note about anon's site_admin only while anon still has it
+        anon_admin = auth.has_priv("anon", "site_admin", ctx.privileges(self.state))
+        context["banner"] = legacy_import.banner(store.get_setting("legacy_import_report"), anon_site_admin=anon_admin)
         context.update(preference_values(store))
         return render("index.html", context)
 

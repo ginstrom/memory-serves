@@ -170,7 +170,9 @@ class Records:
                     fields.pop(key)
                 record = self.store.update_record(memory.id, existing.id, fields)
             else:
-                record, _created = self.store.upsert_record(memory.id, fields)
+                # a record added since the check above is overwritten only with rec_update (KeyConflict otherwise)
+                record, _created = self.store.upsert_record(
+                    memory.id, fields, allow_update=ctx.can(self.state, "rec_update"))
         except (NotFound, KeyConflict, ValueError) as details:
             ctx.feedback_error(f"Not added: {details}")
             raise cherrypy.HTTPRedirect(f"/records/add/{memory.id}", 303) from None

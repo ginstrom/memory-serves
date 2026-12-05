@@ -561,3 +561,33 @@ def test_the_warning_goes_once_the_permissions_are_fixed(app_client, store, admi
     assert response.status == 303
     assert store.get_setting("privileges")["anon"]["site_admin"] is False
     assert ANON_ADMIN_BANNER not in app_client.get("/memories/").text
+
+
+def test_the_home_page_import_note_follows_the_current_permissions(app_client, store, admin):
+    """The import report remembers that 2.x gave anon site_admin; the home page shows the note only
+    while that is still so (review follow-up 1)."""
+    store.set_setting("legacy_import_report", {"source": "data.pk", "memories": 1, "glossaries": 0, "records": 2,
+                                               "users": 1, "imported_at": "2026-12-01T00:00:00Z",
+                                               "anon_site_admin": True})  # fmt: skip
+    give_anon_site_admin(store)
+    banner = app_client.get("/").text.split('id="legacy-banner">', 1)[1].split("</div>", 1)[0]
+    assert "Imported 1 memories" in banner and "anon role" in banner
+    store.set_setting("privileges", auth.default_privileges())
+    banner = app_client.get("/").text.split('id="legacy-banner">', 1)[1].split("</div>", 1)[0]
+    assert "Imported 1 memories" in banner and "anon role" not in banner
+
+
+def test_adding_a_record_without_rec_update_never_overwrites_a_racing_insert(app_client, store, memory, monkeypatch):
+    """The page's "already exists" check and the write are separate; a record added in between must not be
+    overwritten by a caller without rec_update (review follow-up 3)."""
+    from memoryserves.web import site_records
+
+    privileges = auth.default_privileges()
+    privileges["anon"]["rec_update"] = False
+    store.set_setting("privileges", privileges)
+    add_record(store, memory, "a", "b", context="theirs")
+    monkeypatch.setattr(site_records.Records, "existing", lambda self, memory, fields: None)  # checked before it existed
+    response = app_client.submit(f"/records/submitadd/{memory.id}/", {"source": "a", "trans": "b", "context": "mine"})
+    assert response.location == f"/records/add/{memory.id}"
+    (record,) = records_of(store, memory)
+    assert record.context == "theirs"

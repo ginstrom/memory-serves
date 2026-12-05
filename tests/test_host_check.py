@@ -16,7 +16,11 @@ from memoryserves import auth, hosts
 V1 = "/api/v1"
 PASSWORD = "pw-for-tests"
 FOREIGN = ["rebind.attacker.example", "rebind.attacker.example:8765", "tmserver.attacker.example",
-           "localhost.attacker.example", "127.0.0.1.attacker.example", "evil:8765"]  # fmt: skip
+           "localhost.attacker.example", "127.0.0.1.attacker.example", "evil:8765",
+           # malformed (review follow-up 2): text after "]" that isn't a port, and a path-like name
+           "[::1]rebind.attacker.example", "[::1]rebind.attacker.example:8765", "[::1]:80x",
+           "rebind.attacker.example/.localhost", "rebind.attacker.example/.localhost:8765",
+           "tmserver/.localhost", "a b.localhost", "tmserver.local.attacker.example"]  # fmt: skip
 
 
 @pytest.fixture(autouse=True)
@@ -45,6 +49,8 @@ ALLOWED = [
     "127.0.0.1", "127.0.0.1:8765", "192.168.1.20:8765", "10.0.2.15", "[::1]:8765", "[::1]", "[fe80::1]:8765",
     "localhost", "localhost:8765", "LocalHost:8765", "localhost.",
     "tmserver", "TMSERVER:8765", "tmserver.corp.example", "TMServer.Corp.Example:8765", "tmserver.",
+    # the computer's mDNS name (review follow-up 4)
+    "tmserver.local", "TMServer.LOCAL:8765", "tmserver.local.",
 ]  # fmt: skip
 
 
@@ -199,3 +205,12 @@ def test_the_import_route_still_trusts_only_local_host_names(app_client):
     assert web(app_client, "127.0.0.1:8765", "/admin/importlegacy").status == 200
     assert web(app_client, "tmserver:8765", "/admin/importlegacy").status == 403
     assert web(app_client, "rebind.attacker.example", "/admin/importlegacy").status == 400
+
+
+def test_the_import_routes_host_parser_refuses_malformed_hosts():
+    """``hosts.host_name`` feeds the import route's loopback trust too (review follow-up 2)."""
+    from memoryserves.web import import_failed
+
+    for header in ("[::1]rebind.attacker.example", "rebind.attacker.example/.localhost", "[::1]:80x"):
+        assert not import_failed.is_local_host(hosts.host_name(header), "127.0.0.1"), header
+    assert hosts.host_name("[::1]:8765") == "::1" and hosts.host_name("Localhost:8765") == "localhost"

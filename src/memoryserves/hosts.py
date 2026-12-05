@@ -6,11 +6,13 @@ records). The browser sends that site's name in ``Host``, so the web UI and the 
 
 - an IP address (v4 or v6, any port);
 - ``localhost`` (and names under ``.localhost``, which browsers resolve to this computer);
-- this computer's name, short or full (``socket.gethostname``, ``socket.getfqdn``);
+- this computer's name, short or full (``socket.gethostname``, ``socket.getfqdn``), and its mDNS name
+  ``<short name>.local``;
 - the configured host (``AppState.host``: ``--display-host``, or the address shown in connection strings);
 - the names in the ``allowed_hosts`` setting (Preferences), for DNS aliases.
 
-Names compare without regard to case or a trailing dot. A request without a ``Host`` header (HTTP/1.0)
+Names compare without regard to case or a trailing dot. A malformed header (text after ``]`` that isn't
+``:port``, a port that isn't digits, a name with characters DNS names don't have) is refused. A request without a ``Host`` header (HTTP/1.0)
 is served: browsers always send one, so it can't come from a rebinding page. An empty name is refused.
 """
 
@@ -25,13 +27,25 @@ MAX_NAME = 253
 _NAME = re.compile(r"[a-z0-9_]([a-z0-9_-]{0,62})(\.[a-z0-9_]([a-z0-9_-]{0,62}))*\.?")
 
 
+_PORT = re.compile(r"(:[0-9]{1,5})?")
+
+
 def host_name(header: str) -> str:
-    """The host part of a ``Host`` header, lowercased, without port or IPv6 brackets."""
+    """The host part of a ``Host`` header, lowercased, without port or IPv6 brackets; "" if the
+    header is malformed: after ``]``, or after a name, only ``:port`` may follow, and the name must be
+    an IP address or a DNS name (``_NAME``)."""
     header = header.strip().lower()
     if header.startswith("["):
-        return header[1:].partition("]")[0]
+        inside, bracket, rest = header[1:].partition("]")
+        if not bracket or not _PORT.fullmatch(rest) or not is_ip(inside):
+            return ""
+        return inside
     if header.count(":") == 1:
-        return header.partition(":")[0]
+        header, _, port = header.partition(":")
+        if not _PORT.fullmatch(":" + port):
+            return ""
+    if not (is_ip(header) or _NAME.fullmatch(header)):
+        return ""
     return header
 
 
@@ -97,6 +111,10 @@ def is_allowed(header: str | None, state) -> bool:
         return False
     if is_ip(name) or name == "localhost" or name.endswith(".localhost"):
         return True
-    if name in computer_names() or name == normalize(state.host or ""):
+    computer = computer_names()
+    if name in computer or name == normalize(state.host or ""):
+        return True
+    short, _, domain = name.partition(".")
+    if domain == "local" and short in computer:  # the computer's mDNS name on the LAN
         return True
     return name in allowed_names(state.store)
