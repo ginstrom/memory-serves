@@ -487,6 +487,7 @@ def concordance(call: Call, memory_id: int):
 
 def export_memory(call: Call, memory_id: int):
     call.require("tm_read")
+    call.require("rec_read")  # the file holds every record, as the web download requires too
     fmt = call.params.get("format")
     if fmt not in export.FORMATS:  # missing, empty, repeated (a list) or unknown
         raise bad_request("'format' must be 'felix' or 'tmx'.")

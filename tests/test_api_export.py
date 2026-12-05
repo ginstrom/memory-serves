@@ -97,6 +97,18 @@ def test_export_needs_tm_read(app_client, store, mem):
     assert error(response) == {"code": "forbidden", "message": "Not authorized for privilege tm_read."}
 
 
+@pytest.mark.parametrize("fmt", ["felix", "tmx"])
+def test_export_needs_rec_read_like_the_web_download(app_client, store, mem, fmt):
+    """A role with ``tm_read`` but not ``rec_read`` can't read the records through an export."""
+    privileges = auth.default_privileges()
+    privileges["anon"]["rec_read"] = False
+    store.set_setting("privileges", privileges)
+    response = get(app_client, f"{V1}/memories/{mem.id}/export?format={fmt}")
+    assert response.status == 403
+    assert error(response) == {"code": "forbidden", "message": "Not authorized for privilege rec_read."}
+    assert "犬".encode() not in response.body
+
+
 @pytest.mark.parametrize("query", ["", "?format=", "?format=xls", "?format=FELIX", "?format=felix&format=tmx",
                                    "?fmt=felix"])  # fmt: skip
 def test_a_missing_or_bad_format_is_400(app_client, mem, query):
