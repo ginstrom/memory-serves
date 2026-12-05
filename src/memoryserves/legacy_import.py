@@ -154,6 +154,7 @@ class ImportReport:
     records: int
     users: int
     imported_at: datetime
+    anon_site_admin: bool = False  # the imported privileges give anon site_admin (kept; the banner warns)
 
     def as_setting(self) -> dict:
         """The ``legacy_import_report`` setting."""
@@ -164,6 +165,7 @@ class ImportReport:
             "records": self.records,
             "users": self.users,
             "imported_at": format_time(self.imported_at),
+            "anon_site_admin": self.anon_site_admin,
         }
 
     def banner(self) -> str:
@@ -174,19 +176,26 @@ BANNER = (
     "Imported {memories} memories, {glossaries} glossaries, {records} records and {users} users "
     "from Memory Serves 2.x on {date}. The original files were not changed."
 )
+ANON_SITE_ADMIN_NOTE = (
+    " Warning: the 2.x permissions, which were kept, gave anonymous visitors (the anon role) the site_admin "
+    "privilege, so anyone who can reach this server can administer it. Review them on the Permissions page "
+    "(Users > Permissions)."
+)
 
 
 def banner(report: Mapping[str, Any] | None) -> str | None:
-    """The C8 banner text for a ``legacy_import_report`` setting, or None without one."""
+    """The C8 banner text for a ``legacy_import_report`` setting, or None without one. When the
+    imported privileges gave ``anon`` ``site_admin`` it ends with ``ANON_SITE_ADMIN_NOTE``."""
     if not report:
         return None
-    return BANNER.format(
+    text = BANNER.format(
         memories=report.get("memories", 0),
         glossaries=report.get("glossaries", 0),
         records=report.get("records", 0),
         users=report.get("users", 0),
         date=str(report.get("imported_at", ""))[:10],
     )
+    return text + ANON_SITE_ADMIN_NOTE if report.get("anon_site_admin") else text
 
 
 # ---------------------------------------------------------------------------- reading 2.x files
@@ -593,10 +602,11 @@ def run(data_folder: Path, store_path: Path) -> ImportReport | None:
         records = mapper.records(data)
         users = mapper.users(data)
         log = mapper.log(data)
+        privileges = privileges_from(prefs.get("user_privs"))
         report = ImportReport(
             source=source.name, memories=sum(m.memtype == "m" for m in memories),
             glossaries=sum(m.memtype == "g" for m in memories), records=len(records), users=len(users),
-            imported_at=utc_now(),
+            imported_at=utc_now(), anon_site_admin=privileges["anon"]["site_admin"],
         )  # fmt: skip
         next_log_id = len(log) + 1
         for note in [*mapper.notes, mapper.summary(), f"{report.banner()} Source: {source}"]:
@@ -608,7 +618,7 @@ def run(data_folder: Path, store_path: Path) -> ImportReport | None:
             "normalize_hira": bool(prefs.get("normalize_hira")),
             "one_trans_per_source": one_trans,
             "show_systray_icon": bool(prefs.get("show_systray_icon", True)),
-            "privileges": privileges_from(prefs.get("user_privs")),
+            "privileges": privileges,
             "data_folder": str(store_path.parent),
             "legacy_import_report": report.as_setting(),
         }

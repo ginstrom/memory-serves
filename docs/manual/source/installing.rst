@@ -65,6 +65,7 @@ Things to know:
 	memoryserves-cli import-legacy "C:\path\to\the\2.x\data\folder" --db "C:\ProgramData\MemoryServes\data\memoryserves.db"
 
 - **Reverse proxy.** "Retry import" and "Import 2.x data" are allowed from the computer the server runs on, without a login, because that is where 2.x kept its data. A reverse proxy running on the same computer makes every request look as though it came from there. If you put Memory Serves behind one, **block** ``/admin/importlegacy`` in the proxy (or don't use a proxy until the import is done).
+- **Permissions.** The 2.x permissions are kept as they were. 2.1.3 gave every user type every privilege unless you changed that, so after the upgrade anonymous visitors ("anon") may have Site Admin, which lets anyone who can reach the server administer it. The import summary and a warning on every page say so; review the permissions as described in :ref:`permissions`.
 - **Memory Importer and Clear Users.** 2.1.3's two extra programs are not in 3.0. Upload files from the web page, or use ``memoryserves-cli reset-admin`` to set the admin password. (:doc:`memory-importer`)
 - **Felix.** Felix 3.1 or later is needed to connect to Memory Serves 3 (:doc:`connecting-from-felix`). Older Felix versions get a clear "gone" message.
 

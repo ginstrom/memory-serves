@@ -507,3 +507,57 @@ def test_logout(app_client, admin):
     response = app_client.logout()
     assert response.location == "/"
     assert "You have been logged out." in app_client.get("/").text
+
+
+# ---------------------------------------------------------------------------- anon with site_admin (review finding 2)
+
+ANON_ADMIN_BANNER = 'id="anon-admin-warning"'
+
+
+def give_anon_site_admin(store):
+    privileges = auth.default_privileges()
+    privileges["anon"]["site_admin"] = True
+    store.set_setting("privileges", privileges)
+
+
+@pytest.mark.parametrize("path", ["/", "/memories/", "/admin/", "/users/permissions", "/help"])
+def test_admins_see_a_warning_on_every_page_while_anon_has_site_admin(app_client, store, admin, path):
+    give_anon_site_admin(store)
+    app_client.login("admin", PASSWORD)
+    page = app_client.get(path)
+    assert page.status == 200, path
+    assert ANON_ADMIN_BANNER in page.text, path
+    warning = page.text.split(ANON_ADMIN_BANNER, 1)[1].split("</div>", 1)[0]
+    assert "anyone who can reach this server" in warning
+    assert 'href="/users/permissions"' in warning
+
+
+def test_an_anonymous_visitor_sees_the_warning_too(app_client, store, admin):
+    give_anon_site_admin(store)
+    assert ANON_ADMIN_BANNER in app_client.get("/memories/").text
+
+
+@pytest.mark.parametrize("path", ["/", "/memories/", "/users/permissions"])
+def test_no_warning_while_anon_is_not_an_admin(app_client, store, admin, path):
+    app_client.login("admin", PASSWORD)
+    assert ANON_ADMIN_BANNER not in app_client.get(path).text
+
+
+def test_no_warning_for_a_user_without_site_admin(app_client, store, admin):
+    privileges = auth.default_privileges()
+    privileges["anon"]["site_admin"] = True
+    privileges["user"]["site_admin"] = False
+    store.set_setting("privileges", privileges)
+    store.create_user("ed", "user", auth.hash_password(PASSWORD))
+    app_client.login("ed", PASSWORD)
+    assert ANON_ADMIN_BANNER not in app_client.get("/memories/").text
+
+
+def test_the_warning_goes_once_the_permissions_are_fixed(app_client, store, admin):
+    give_anon_site_admin(store)
+    app_client.login("admin", PASSWORD)
+    fields = {f"{role}.{priv}": "on" for role, privs in auth.default_privileges().items() for priv, on in privs.items() if on}
+    response = app_client.submit("/users/submitpermissions", fields)
+    assert response.status == 303
+    assert store.get_setting("privileges")["anon"]["site_admin"] is False
+    assert ANON_ADMIN_BANNER not in app_client.get("/memories/").text

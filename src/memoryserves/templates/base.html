@@ -12,6 +12,11 @@
 
         <div class="container">
             <div class="content">
+                % if anon_site_admin_warning:
+                <div class="error" id="anon-admin-warning">Warning: anonymous visitors (the anon role) have the
+                    site_admin privilege, so anyone who can reach this server can administer it.
+                    <a href="/users/permissions">Review the permissions</a>.</div>
+                % endif
                 ${self.content()}
             </div>
         </div>

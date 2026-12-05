@@ -346,7 +346,7 @@ def test_pickle_import_stores_the_report(pk, opened):
     store = opened(data / "memoryserves.db")
     assert store.get_setting("legacy_import_report") == {
         "source": "data.pk", "memories": 2, "glossaries": 1, "records": 5, "users": 3,
-        "imported_at": report.imported_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "imported_at": report.imported_at.strftime("%Y-%m-%dT%H:%M:%SZ"), "anon_site_admin": False,
     }  # fmt: skip
     assert store.get_setting("data_folder") == str(data)
 
@@ -1328,3 +1328,40 @@ def test_a_record_with_an_out_of_range_time_still_imports(tmp_path, opened):
     data = one_memory(record(1, 1, "a", "b", date_created="0001-01-01T00:00:00+09:00"))
     _, _, records = imported_records(tmp_path, opened, data)
     assert records[1].date_created is None
+
+
+# ---------------------------------------------------------------------------- anon with site_admin (review finding 2)
+
+ANON_ADMIN_WARNING = "gave anonymous visitors (the anon role) the site_admin privilege"
+
+
+def anon_admin_prefs():
+    keys = ["site_admin", "tm_create", "tm_read", "tm_update", "tm_delete", "rec_create", "rec_read", "rec_update", "rec_delete"]
+    return prefs(user_privs={r.encode(): k({p: True for p in keys}) for r in ("admin", "user", "guest", "anon")})
+
+
+def test_the_import_keeps_anon_site_admin_and_the_summary_warns(tmp_path, opened):
+    """2.1.3 granted every role every privilege; the import keeps that, and says so."""
+    from memoryserves import app
+
+    folder = write_2x(tmp_path / "data", prefs_values=anon_admin_prefs())
+    report = app.run_legacy_import_if_needed(folder, folder / "memoryserves.db")
+    assert opened(folder / "memoryserves.db").get_setting("privileges")["anon"]["site_admin"] is True
+    assert ANON_ADMIN_WARNING in report.banner()
+    assert "Permissions" in report.banner()
+
+
+def test_the_summary_has_no_warning_when_anon_is_not_an_admin(tmp_path):
+    from memoryserves import app
+
+    folder = write_2x(tmp_path / "data")
+    report = app.run_legacy_import_if_needed(folder, folder / "memoryserves.db")
+    assert ANON_ADMIN_WARNING not in report.banner()
+
+
+def test_the_home_page_import_banner_warns_about_anon_site_admin(tmp_path, clients):
+    client = clients(write_2x(tmp_path / "data", prefs_values=anon_admin_prefs()))
+    page = client.get("/")
+    assert page.status == 200
+    banner = page.text.split('id="legacy-banner">', 1)[1].split("</div>", 1)[0]
+    assert ANON_ADMIN_WARNING in banner

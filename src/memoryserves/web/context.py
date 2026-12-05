@@ -187,6 +187,8 @@ def init_context(state, **kwds) -> dict:
     context = {
         "msg": render_messages(pop_messages()),
         "is_admin": has("site_admin"),
+        # 2.1.3 gave every role every privilege, and the import keeps them: say so to whoever can fix it.
+        "anon_site_admin_warning": has("site_admin") and auth.has_priv("anon", "site_admin", granted),
         "can": has,
         "logged_in": user is not None,
         "user": user,

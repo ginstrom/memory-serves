@@ -14,7 +14,16 @@ If you're not logged in, or you're logged in as a non-administrator, then there 
 
 Changing an account's password or type logs that account out everywhere: its other browser sessions end, and Felix (or any other program using the API) has to log in again. The browser where you made the change stays logged in. ``memoryserves-cli reset-admin`` logs the ``admin`` account out the same way.
 
-On the :ref:`preferences` page, you can configure the preferences for each user type: admin, user, guest, and "anon" (users who are not logged in are treated as "anon").
+.. index:: permissions, privileges, anon
+
+.. _permissions:
+
+Permissions
+-----------
+
+On the **Permissions** page (Users, then Permissions), you can set what each user type may do: admin, user, guest, and "anon" (users who are not logged in are treated as "anon"). The privileges are Site Admin (the admin pages, users, logs and preferences), and create, read, update and delete for memories and glossaries and for records.
+
+**Anonymous administrators after an upgrade.** Memory Serves 2.1.3 gave every user type every privilege unless you changed its permissions, and the upgrade keeps the 2.x permissions as they were. If "anon" has Site Admin, anyone who can reach the server can administer it, without logging in: add and delete users, change permissions, delete memories. While that is so, every page shows a warning to anyone with Site Admin, with a link to the Permissions page, and the import summary on the home page says so too. Unless you mean to run the server that way on a network you fully trust, clear Site Admin (and anything else you don't want anonymous visitors to have) for "anon" there.
 
 Logs
 ---------
