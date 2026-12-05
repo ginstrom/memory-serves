@@ -229,6 +229,31 @@ def test_welcome_creates_first_admin_only_once(app_client, store):
     assert [u.name for u in store.list_users()] == ["boss"]
 
 
+def test_two_racing_first_run_submits_create_one_admin(app_client, store, monkeypatch):
+    """Two browsers submit the welcome form at once: both pass the handler's "no users yet" check
+    before either has created its admin. Only the first creation may succeed (review N6)."""
+    other = type(app_client)(app_client.state, app_client.tree)
+    other_token = other.token()
+    app_client.submit("/users/submitwelcome", {"name": "boss", "password": "pw", "confirm": "pw"})
+    monkeypatch.setattr(store, "list_users", list)  # the second request checked before the first committed
+    response = other.post("/users/submitwelcome", {"name": "mallory", "password": "pw", "confirm": "pw",
+                                                   "csrf_token": other_token})
+    assert response.status == 303
+    monkeypatch.undo()
+    assert [u.name for u in store.list_users()] == ["boss"]
+    assert other.get("/users/login/").text.count("already has an admin") == 1
+
+
+def test_store_creates_the_first_user_only_while_there_are_none(store):
+    from memoryserves.store import KeyConflict
+
+    first = store.create_first_user("boss", "admin", auth.hash_password("pw"), ip="127.0.0.1")
+    assert (first.name, first.role, first.ip) == ("boss", "admin", "127.0.0.1")
+    with pytest.raises(KeyConflict):
+        store.create_first_user("mallory", "admin", auth.hash_password("pw"))
+    assert [u.name for u in store.list_users()] == ["boss"]
+
+
 def test_user_cannot_change_own_role(app_client, store, admin):
     bob = store.create_user("bob", "user", auth.hash_password(PASSWORD))
     app_client.login("bob", PASSWORD)

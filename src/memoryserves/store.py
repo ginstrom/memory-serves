@@ -834,6 +834,23 @@ class Store:
 
         return self.get_user(self._write(insert))
 
+    def create_first_user(self, name: str, role: str, password_hash: str, ip: str = "") -> User:
+        """``create_user``, but only while there are no users: the check and the insert are one
+        write transaction, so two first-run submits can't both create an admin. ``KeyConflict``
+        if a user exists."""
+        values = self._user_values({"name": name, "role": role, "password_hash": password_hash, "ip": ip})
+
+        def insert(con):
+            if con.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+                raise KeyConflict("there is already a user")
+            cur = con.execute(
+                "INSERT INTO users (name, role, password_hash, ip) VALUES (?, ?, ?, ?)",
+                [_enc(v) for v in values.values()],
+            )
+            return cur.lastrowid, None
+
+        return self.get_user(self._write(insert))
+
     def update_user(self, id: int, fields: dict) -> User:
         values = self._user_values(fields)
 

@@ -6,7 +6,8 @@ Changes from 2.x:
   (``md5$``, or old scrypt parameters) stores a new hash before the session starts.
 - A login for an unknown user name still checks the password, against a dummy hash, and both
   failures show the same message, so neither the page nor its timing tells whether a name exists.
-- The welcome page creates the first admin only while there are no users.
+- The welcome page creates the first admin only while there are no users (checked in the store's
+  write transaction, ``Store.create_first_user``).
 - A user who isn't ``site_admin`` can edit only their own name and password, not their role.
 - Delete, log out and clear log are POST forms; the log pages need ``site_admin``.
 """
@@ -183,9 +184,12 @@ class Users:
         if password != confirm:
             ctx.feedback_error("Passwords did not match")
             raise cherrypy.HTTPRedirect("/users/welcome", 303)
-        try:
-            user = self.store.create_user(name, "admin", auth.hash_password(password), ip=ctx.remote_ip())
-        except (KeyConflict, ValueError) as details:
+        try:  # the "no users yet" check again, in the store's write transaction (two submits may race)
+            user = self.store.create_first_user(name, "admin", auth.hash_password(password), ip=ctx.remote_ip())
+        except KeyConflict:
+            ctx.feedback_error("Memory Serves already has an admin. Log in to add users.")
+            raise cherrypy.HTTPRedirect("/", 303) from None
+        except ValueError as details:
             ctx.feedback_error(f"Could not create the account: {details}")
             raise cherrypy.HTTPRedirect("/users/welcome", 303) from None
         ctx.log_in(user)
