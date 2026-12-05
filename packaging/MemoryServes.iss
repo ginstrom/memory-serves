@@ -259,14 +259,14 @@ begin
     if not StopMemoryServes then
       SuppressibleMsgBox('Memory Serves is still running, so some of its files may be left behind. Quit it and uninstall again.', mbError, MB_OK, IDOK);
     if FileExists(LegacySettings) then
-      FileCopy(LegacySettings, SettingsBackup, False);
+      CopyFile(LegacySettings, SettingsBackup, False);
   end
   else if CurUninstallStep = usPostUninstall then
   begin
     if FileExists(SettingsBackup) then
     begin
       ForceDirectories(ExtractFileDir(LegacySettings));
-      FileCopy(SettingsBackup, LegacySettings, False);
+      CopyFile(SettingsBackup, LegacySettings, False);
       DeleteFile(SettingsBackup);
     end;
   end;

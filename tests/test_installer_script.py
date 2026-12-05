@@ -189,7 +189,7 @@ def test_uninstalling_3_0_leaves_2_1_3s_settings_cfg_alone():
     assert "settings.cfg" in text and "{localappdata}" in text
     assert "usPostUninstall" in text
     assert text.index("usUninstall") < text.index("usPostUninstall")
-    assert "FileCopy(" in before
+    assert "CopyFile(" in before
 
 
 def test_the_firewall_task_says_private_networks_only():
