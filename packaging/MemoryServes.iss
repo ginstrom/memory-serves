@@ -261,7 +261,7 @@ end;
 
 function SettingsBackup: String;
 begin
-  { Not {tmp}: it must outlive the uninstaller if the restore fails. The folder is never uninstalled. }
+  { Not the temp folder: it must outlive the uninstaller if the restore fails. This folder is never uninstalled. }
   Result := ExpandConstant('{commonappdata}\MemoryServes\settings.cfg.2x-backup');
 end;
 
