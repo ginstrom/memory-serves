@@ -12,6 +12,7 @@ import cherrypy
 from memoryserves import export, search
 from memoryserves.model import Memory, percent_validated, reliability_stats, utc_now
 from memoryserves.presentation import format_num, render
+from memoryserves.store import KeyConflict
 from memoryserves.web import context as ctx
 from memoryserves.web import mem_parser
 from memoryserves.web.language import LANG_CODES, get_codes
@@ -209,15 +210,16 @@ class Repository:
             "modified_by": ctx.attribution(self.state),
         }
         memory = self.store.create_memory(fields)
-        added = self.add_records(memory.id, root)
+        added, _ = self.add_records(memory.id, root)
         ctx.log_info(self.state, f"Uploaded {self.type_name.lower()} {name} ({added} records)")
         ctx.feedback_success(f"Added {self.type_name.lower()}: {name} ({added} records)",
                              (f"/{self.dirname}/view/{memory.id}", f"View {self.type_name}"))
         return self.add_page(item={"id": memory.id, "name": name, "memtype": self.memtype})
 
-    def add_records(self, memory_id: int, root) -> int:
-        """Upsert the file's records; returns how many were new. Bad records are skipped."""
-        added = 0
+    def add_records(self, memory_id: int, root, allow_update: bool = True) -> tuple[int, int]:
+        """Upsert the file's records; returns ``(new, kept)``: how many were new, and how many matched
+        an existing key and were left unchanged because ``allow_update`` is false. Bad records are skipped."""
+        added = kept = 0
         who = ctx.attribution(self.state)
         for record in mem_parser.get_records(root):
             fields = mem_parser.record_fields(record)
@@ -225,9 +227,13 @@ class Repository:
                 continue
             fields.setdefault("created_by", who)
             fields.setdefault("modified_by", who)
-            _, created = self.store.upsert_record(memory_id, fields)
+            try:
+                _, created = self.store.upsert_record(memory_id, fields, allow_update=allow_update)
+            except KeyConflict:  # an existing key, and the user may not update records (as in the API)
+                kept += 1
+                continue
             added += created
-        return added
+        return added, kept
 
     @cherrypy.expose
     @ctx.requires_priv("tm_update", "rec_create")
@@ -252,8 +258,11 @@ class Repository:
         except mem_parser.MemoryFileError as details:
             ctx.feedback_error(f"Failed to merge: {details}")
             raise cherrypy.HTTPRedirect(f"/{self.dirname}/merge/{memory.id}", 303) from None
-        added = self.add_records(memory.id, root)
+        added, kept = self.add_records(memory.id, root, allow_update=ctx.can(self.state, "rec_update"))
         ctx.feedback_info(f"Merged {added} records from '{memory_file.filename}'")
+        if kept:
+            ctx.feedback_info(f"{kept} record{' already in the memory was' if kept == 1 else 's already in the memory were'} "
+                              "not changed: your role doesn't have the rec_update privilege.")
         raise cherrypy.HTTPRedirect(f"/{self.dirname}/view/{memory.id}", 303)
 
     # ------------------------------------------------------------------------ search

@@ -267,6 +267,36 @@ def test_merge_adds_records(app_client, store, admin, memory):
     assert "Merged 1 records from" in app_client.get(response.location).text
 
 
+def merge_as_user(app_client, store, memory, rec_update: bool):
+    """Merge ``FELIX_MEMORY`` as a ``user`` whose role has ``tm_update`` and ``rec_create``, and
+    ``rec_update`` only if asked. The memory already holds ``two``/``dos`` with context ``keep``."""
+    privileges = auth.default_privileges()
+    privileges["user"]["rec_update"] = rec_update
+    store.set_setting("privileges", privileges)
+    store.create_user("ed", "user", auth.hash_password(PASSWORD))
+    add_record(store, memory, "two", "dos", context="keep", reliability=7)
+    app_client.login("ed", PASSWORD)
+    response = app_client.post(f"/memories/submitmerge/{memory.id}",
+                               {"memory_file": Upload("more.ftm", FELIX_MEMORY), "csrf_token": app_client.token()})
+    assert response.location == f"/memories/view/{memory.id}"
+    by_source = {r.source: r for r in records_of(store, memory)}
+    assert set(by_source) == {"<b>one</b>", "two"}  # the new record is added either way
+    return by_source["two"], app_client.get(response.location).text
+
+
+def test_merge_without_rec_update_leaves_existing_records_alone(app_client, store, memory):
+    two, page = merge_as_user(app_client, store, memory, rec_update=False)
+    assert (two.context, two.reliability, two.modified_by) == ("keep", 7, "x")
+    assert "Merged 1 records from" in page
+    assert "1 record already in the memory was not changed" in page
+
+
+def test_merge_with_rec_update_overwrites_existing_records(app_client, store, memory):
+    two, page = merge_as_user(app_client, store, memory, rec_update=True)
+    assert (two.context, two.reliability, two.modified_by) == ("keep", 7, "ed")  # the file sets no context
+    assert "Merged 1 records from" in page and "not changed" not in page
+
+
 def test_download_felix_xml_round_trips(app_client, store, admin, memory):
     add_record(store, memory, "<b>a</b> & ]]> b", "x", context="ctx", reliability=4, validated=True)
     response = app_client.get(f"/memories/download/{memory.id}")

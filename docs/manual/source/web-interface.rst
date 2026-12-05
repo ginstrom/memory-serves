@@ -14,8 +14,11 @@ Adding Memories/Glossaries
 
 From the **Memories** or **Glossaries** page, click **Upload Memory/Glossary**. From the upload page, browse to select the desired memory or glossary file, and then click **Upload**.
 
-You can also upload a memory/glossary and merge it will an existing one. Go to the View
-page for the memory/glossary in question, and click **Upload and Merge**
+You can also upload a memory/glossary and merge it with an existing one. Go to the View
+page for the memory/glossary in question, and click **Upload and Merge**. A record in the file
+whose source and translation are already in the memory updates that record, but only if your
+role has the ``rec_update`` privilege; otherwise the existing record is left as it was and the
+page says how many were left.
 
 Memory Serves 2.x had a stand-alone Memory Importer for large files. It is not part of version 3; see :doc:`memory-importer`.
 
