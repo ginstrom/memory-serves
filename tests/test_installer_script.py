@@ -69,7 +69,7 @@ select.pyd servicemanager.pyd simplejson._speedups.pyd sqlalchemy.cprocessors.py
 sqlalchemy.cresultproxy.pyd unicodedata.pyd win32api.pyd win32event.pyd win32evtlog.pyd
 win32gui.pyd win32pipe.pyd win32service.pyd win32wnet.pyd
 wx._controls_.pyd wx._core_.pyd wx._gdi_.pyd wx._misc_.pyd wx._windows_.pyd
-""".split()
+""".split()  # noqa: SIM905  (a list of 60 names, one per word, is harder to compare with the inventory)
 
 
 def install_delete_names() -> list[str]:
