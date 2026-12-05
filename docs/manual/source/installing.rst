@@ -18,11 +18,15 @@ The installer needs administrator rights. It puts the program in ``Program Files
 	Adds a shortcut to the common Startup folder. Memory Serves then starts quietly, with its icon in the system tray, and doesn't open the browser. If two people sign in to the same computer, the second copy finds the first one running and exits.
 
 **Allow Felix on other computers to connect**
-	Adds a Windows Firewall rule named "Memory Serves": inbound, TCP port 8765, **private networks only**. Without it, only Felix on the same computer can connect. Public networks (a coffee-shop Wi-Fi, for example) stay closed.
+	Adds a Windows Firewall rule named "Memory Serves": inbound, TCP port 8765, **Private networks only**. Without it, only Felix on the same computer can connect.
+
+	The rule does not cover Public networks, and Windows marks a network as Public until you say otherwise. If the computer is on a Public network, other computers can't connect until you either set the network to Private (Windows Settings, Network & internet, the network's properties) or allow Memory Serves when the Windows Firewall prompt appears the first time it runs. Allowing it at the prompt opens the program on Public networks too, so do that only on a network you trust.
 
 	If you start the server on another port (``memoryserves-cli serve --port <n>``), the rule doesn't match it, and you need to add your own. In an administrator Command Prompt::
 
 		netsh advfirewall firewall add rule name="Memory Serves (port n)" dir=in action=allow protocol=TCP localport=<n> profile=private
+
+If Memory Serves is running, the installer and the uninstaller quit it first: Memory Serves 3 is asked to quit the way its tray icon's **Quit** does, and anything that does not exit is ended. A running 2.1.3 can't be asked, so it is ended too. Save what you are doing in the web pages first.
 
 The uninstaller removes the "Memory Serves" firewall rule, and the startup shortcut with the program. It **never deletes your data**.
 
@@ -47,7 +51,7 @@ The server also keeps compiled copies of its web page templates in ``%LOCALAPPDA
 Upgrading from Memory Serves 2.1.3
 --------------------------------------
 
-Run the new installer over 2.1.3. It replaces 2.1.3's program files and its uninstall entry, and leaves its data alone.
+Run the new installer over 2.1.3 (it quits a running 2.1.3 first). It replaces 2.1.3's program files and its uninstall entry, deleting 2.1.3's own files such as ``python27.dll`` and ``library.zip`` from the program folder, and leaves its data and ``settings.cfg`` alone.
 
 The first time Memory Serves 3 starts and finds no ``memoryserves.db``, it **imports** the 2.x data: memories, glossaries, records, users and the log, with their passwords and preferences. It looks for the 2.x files (``data.pk`` or ``data.db``) in the data folder, then in ``C:\ProgramData\MemoryServes\data``, then in ``%LOCALAPPDATA%\MemoryServes\data``, and uses the first folder that has them. A banner on the home page says what was imported. **The 2.x files are not changed.**
 
@@ -69,7 +73,7 @@ Things to know:
 Going back to 2.1.3
 ----------------------
 
-Uninstall Memory Serves 3 and install 2.1.3 again. 2.1.3 still finds its own data files, which Memory Serves 3 never changed. **Any edits made while 3.0 was running are not in them.** Export what you want to keep first (:doc:`exporting`).
+Uninstall Memory Serves 3 and install 2.1.3 again. Uninstalling 3.0 also removes the 2.1.3 program files it replaced (and 2.1.3's ``media`` and ``modules`` folders in ``%LOCALAPPDATA%\MemoryServes``); installing 2.1.3 again puts them back. 2.1.3's ``settings.cfg`` is kept. 2.1.3 still finds its own data files, which Memory Serves 3 never changed. **Any edits made while 3.0 was running are not in them.** Export what you want to keep first (:doc:`exporting`).
 
 .. index:: record, edit, replace
 

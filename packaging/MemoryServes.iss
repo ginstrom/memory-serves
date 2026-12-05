@@ -13,7 +13,15 @@
 ;   2.1.3 registered itself in the 32-bit registry view and lives in Program Files (x86). A
 ;   64-bit-mode installer looks in the 64-bit view, would not see it, and would install beside it.
 ;   The program itself (the PyInstaller bundle) is 64-bit, and that runs fine from that folder.
-; - [InstallDelete] removes 2.1.3's py2exe files from {app}. Nothing else is deleted.
+; - [InstallDelete] removes 2.1.3's py2exe files from {app}, by exact name. Nothing else is deleted.
+; - Inno reuses 2.1.3's uninstall log (unins000.dat) and appends 3.0's records to it, so uninstalling
+;   3.0 would also delete everything 2.1.3 installed, including its settings.cfg in
+;   %LOCALAPPDATA%\MemoryServes. The [Code] section keeps settings.cfg across an uninstall. The other
+;   2.1.3 files that go (its program files, media\, modules\, licence files) come back when 2.1.3 is
+;   installed again, which is how to roll back.
+; - A running Memory Serves is stopped by [Code] (PrepareToInstall, and the uninstall step), not by
+;   Restart Manager, which can't close the tray app's hidden window: 3.0 gets a WM_CLOSE (its clean
+;   Quit), anything that doesn't exit, and 2.1.3 (it has no quit hook), is ended with taskkill /F.
 ; - Data and logs live in {commonappdata}\MemoryServes. This script never deletes them, on
 ;   upgrade or uninstall, and never touches 2.x's data.pk / data.db / prefs, wherever they are.
 ;   Rolling back is "uninstall 3.0, reinstall 2.1.3".
@@ -50,7 +58,7 @@ VersionInfoDescription=Memory Serves installer
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=yes
+CloseApplications=no
 RestartApplications=no
 
 [Languages]
@@ -59,7 +67,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 ; Both are on by default (no "unchecked" flag).
 Name: "startup"; Description: "Start Memory Serves when I sign in to Windows"; GroupDescription: "Options:"
-Name: "firewall"; Description: "Allow Felix on other computers to connect (add a Windows Firewall rule for TCP port {#AppPort}, private networks)"; GroupDescription: "Options:"
+Name: "firewall"; Description: "Allow Felix on other computers to connect (adds a Windows Firewall rule for TCP port {#AppPort} on Private networks only. On a Public network Windows will ask you to allow Memory Serves, or other computers can't connect)"; GroupDescription: "Options:"
 
 [Dirs]
 ; The server runs as the signed-in user, who must be able to write the store and the log.
@@ -69,15 +77,64 @@ Name: "{commonappdata}\MemoryServes\data"; Permissions: users-modify; Flags: uni
 Name: "{commonappdata}\MemoryServes\logs"; Permissions: users-modify; Flags: uninsneveruninstall
 
 [InstallDelete]
-; 2.1.3 (py2exe) leftovers, only under {app}.
-Type: files; Name: "{app}\library.zip"
-Type: files; Name: "{app}\*.pyd"
-Type: files; Name: "{app}\python27.dll"
-Type: files; Name: "{app}\w9xpopen.exe"
-; 2.1.3's other programs (replaced by "memoryserves-cli reset-admin", "import-legacy" and "export")
-; and its copies of the web files (3.0 serves them from inside the program folder).
+; 2.1.3 (py2exe) program files, each by exact name and only under {app}. The list is what a real
+; 2.1.3 install put there (step 13 VM inventory), minus unins000.*, which 3.0 reuses. No wildcards, so
+; nothing of 3.0's or the user's can match. PrepareToInstall has already stopped the running program,
+; so none of these is locked. 2.1.3's settings and data are in %LOCALAPPDATA% and are not touched.
+Type: files; Name: "{app}\API-MS-Win-Core-LocalRegistry-L1-1-0.dll"
 Type: files; Name: "{app}\ClearUsers.exe"
 Type: files; Name: "{app}\MemoryImporter.exe"
+Type: files; Name: "{app}\MemoryServes.exe.log"
+Type: files; Name: "{app}\MITLicense.txt"
+Type: files; Name: "{app}\MITLicenseJ.txt"
+Type: files; Name: "{app}\MPR.dll"
+Type: files; Name: "{app}\MSVCP90.dll"
+Type: files; Name: "{app}\MSVCR90.DLL"
+Type: files; Name: "{app}\gdiplus.dll"
+Type: files; Name: "{app}\library.zip"
+Type: files; Name: "{app}\python27.dll"
+Type: files; Name: "{app}\pywintypes27.dll"
+Type: files; Name: "{app}\sqlite3.dll"
+Type: files; Name: "{app}\w9xpopen.exe"
+Type: files; Name: "{app}\wxbase30u_net_vc90.dll"
+Type: files; Name: "{app}\wxbase30u_vc90.dll"
+Type: files; Name: "{app}\wxmsw30u_adv_vc90.dll"
+Type: files; Name: "{app}\wxmsw30u_core_vc90.dll"
+Type: files; Name: "{app}\wxmsw30u_html_vc90.dll"
+Type: files; Name: "{app}\_ctypes.pyd"
+Type: files; Name: "{app}\_hashlib.pyd"
+Type: files; Name: "{app}\_socket.pyd"
+Type: files; Name: "{app}\_sqlite3.pyd"
+Type: files; Name: "{app}\_ssl.pyd"
+Type: files; Name: "{app}\_win32sysloader.pyd"
+Type: files; Name: "{app}\bz2.pyd"
+Type: files; Name: "{app}\edist.pyd"
+Type: files; Name: "{app}\lxml.etree.pyd"
+Type: files; Name: "{app}\lxml.objectify.pyd"
+Type: files; Name: "{app}\markupsafe._speedups.pyd"
+Type: files; Name: "{app}\normalizer.pyd"
+Type: files; Name: "{app}\perfmon.pyd"
+Type: files; Name: "{app}\pyexpat.pyd"
+Type: files; Name: "{app}\select.pyd"
+Type: files; Name: "{app}\servicemanager.pyd"
+Type: files; Name: "{app}\simplejson._speedups.pyd"
+Type: files; Name: "{app}\sqlalchemy.cprocessors.pyd"
+Type: files; Name: "{app}\sqlalchemy.cresultproxy.pyd"
+Type: files; Name: "{app}\unicodedata.pyd"
+Type: files; Name: "{app}\win32api.pyd"
+Type: files; Name: "{app}\win32event.pyd"
+Type: files; Name: "{app}\win32evtlog.pyd"
+Type: files; Name: "{app}\win32gui.pyd"
+Type: files; Name: "{app}\win32pipe.pyd"
+Type: files; Name: "{app}\win32service.pyd"
+Type: files; Name: "{app}\win32wnet.pyd"
+Type: files; Name: "{app}\wx._controls_.pyd"
+Type: files; Name: "{app}\wx._core_.pyd"
+Type: files; Name: "{app}\wx._gdi_.pyd"
+Type: files; Name: "{app}\wx._misc_.pyd"
+Type: files; Name: "{app}\wx._windows_.pyd"
+; 2.1.3's copies of the web files (3.0 serves them from inside the program folder), and the
+; shortcuts of its two extra programs (replaced by "memoryserves-cli reset-admin", "import-legacy", "export").
 Type: filesandordirs; Name: "{app}\media"
 Type: filesandordirs; Name: "{app}\templates"
 Type: files; Name: "{group}\Clear Users.lnk"
@@ -104,3 +161,113 @@ Filename: "{app}\memoryserves.exe"; Description: "Launch Memory Serves"; Working
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FirewallRule}"""; Flags: runhidden; RunOnceId: "DeleteFirewallRule"
+
+[Code]
+const
+  WM_CLOSE = $0010;
+  { The tray app's hidden window (memoryserves.tray WINDOW_CLASS and WINDOW_TITLE). }
+  TrayWindowClass = 'MemoryServesTray';
+  TrayWindowTitle = 'MemoryServesTray';
+  { 3.0's tray app and 2.1.3's server share this name (Windows file names ignore case). }
+  ServerExe = 'memoryserves.exe';
+  CliExe = 'memoryserves-cli.exe';
+
+function FindWindowW(lpClassName, lpWindowName: String): LongInt; external 'FindWindowW@user32.dll stdcall';
+function PostMessageW(hWnd: LongInt; Msg: LongInt; wParam: LongInt; lParam: LongInt): LongInt; external 'PostMessageW@user32.dll stdcall';
+
+function IsRunning(const ImageName: String): Boolean;
+var
+  ResultCode: Integer;
+begin
+  { find.exe exits 0 when tasklist's output names the program. }
+  Result := Exec(ExpandConstant('{sys}\cmd.exe'),
+    '/C tasklist.exe /NH /FI "IMAGENAME eq ' + ImageName + '" | find.exe /I "' + ImageName + '" >nul',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+end;
+
+{ True when the program has gone, within about Seconds. }
+function WaitForExit(const ImageName: String; Seconds: Integer): Boolean;
+var
+  Waited: Integer;
+begin
+  Waited := 0;
+  while IsRunning(ImageName) and (Waited < Seconds * 2) do
+  begin
+    Sleep(500);
+    Waited := Waited + 1;
+  end;
+  Result := not IsRunning(ImageName);
+end;
+
+procedure ForceKill(const ImageName: String);
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ' + ImageName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+{ Stops a running Memory Serves so its files can be replaced or removed. Returns False if it
+  is still running. 3.0's tray app is asked to quit the way its Quit menu does (WM_CLOSE to its
+  window: the icon goes and the server stops). If it doesn't exit in 15 seconds, or there is no such
+  window (2.1.3, a copy started with memoryserves-cli.exe), the process is ended. This is
+  best effort for 2.1.3: it has no quit hook, so it is simply ended. }
+function StopMemoryServes: Boolean;
+var
+  Wnd: LongInt;
+begin
+  if IsRunning(ServerExe) then
+  begin
+    Wnd := FindWindowW(TrayWindowClass, TrayWindowTitle);
+    if Wnd <> 0 then
+    begin
+      PostMessageW(Wnd, WM_CLOSE, 0, 0);
+      if not WaitForExit(ServerExe, 15) then
+        ForceKill(ServerExe);
+    end
+    else
+      ForceKill(ServerExe);
+  end;
+  if IsRunning(CliExe) then
+    ForceKill(CliExe);
+  Result := WaitForExit(ServerExe, 10) and WaitForExit(CliExe, 10);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not StopMemoryServes then
+    Result := 'Setup could not stop Memory Serves. Quit it from its tray icon, or end memoryserves.exe in Task Manager, and run Setup again.';
+end;
+
+{ The uninstall log is shared with 2.1.3 (see the top of this file), so the uninstaller deletes
+  2.1.3's settings.cfg. Copy it aside before and put it back after. It is in the %LOCALAPPDATA% of the
+  account that installed 2.1.3 (the same one that normally runs this uninstaller). }
+function LegacySettings: String;
+begin
+  Result := ExpandConstant('{localappdata}\MemoryServes\settings.cfg');
+end;
+
+function SettingsBackup: String;
+begin
+  Result := ExpandConstant('{tmp}\MemoryServes-settings.cfg.bak');
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    if not StopMemoryServes then
+      SuppressibleMsgBox('Memory Serves is still running, so some of its files may be left behind. Quit it and uninstall again.', mbError, MB_OK, IDOK);
+    if FileExists(LegacySettings) then
+      FileCopy(LegacySettings, SettingsBackup, False);
+  end
+  else if CurUninstallStep = usPostUninstall then
+  begin
+    if FileExists(SettingsBackup) then
+    begin
+      ForceDirectories(ExtractFileDir(LegacySettings));
+      FileCopy(SettingsBackup, LegacySettings, False);
+      DeleteFile(SettingsBackup);
+    end;
+  end;
+end;

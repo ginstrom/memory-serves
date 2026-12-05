@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from memoryserves import app
+from memoryserves import app, tray
 
 ISS = (Path(__file__).resolve().parent.parent / "packaging" / "MemoryServes.iss").read_text(encoding="utf-8")
 
@@ -55,13 +55,51 @@ def test_it_stays_32_bit_mode_so_the_2_1_3_entry_is_found():
     assert "ArchitecturesAllowed" not in setup
 
 
+# Every file 2.1.3 (py2exe) put in its program folder, read from the step 13 VM inventory of a real
+# 2.1.3 install (evidence/inventory.txt, label a2-before-upgrade), minus unins000.* (shared with 3.0).
+LEGACY_PROGRAM_FILES = """
+API-MS-Win-Core-LocalRegistry-L1-1-0.dll ClearUsers.exe MemoryImporter.exe MemoryServes.exe.log
+MITLicense.txt MITLicenseJ.txt MPR.dll MSVCP90.dll MSVCR90.DLL gdiplus.dll library.zip
+python27.dll pywintypes27.dll sqlite3.dll w9xpopen.exe
+wxbase30u_net_vc90.dll wxbase30u_vc90.dll wxmsw30u_adv_vc90.dll wxmsw30u_core_vc90.dll
+wxmsw30u_html_vc90.dll
+_ctypes.pyd _hashlib.pyd _socket.pyd _sqlite3.pyd _ssl.pyd _win32sysloader.pyd bz2.pyd edist.pyd
+lxml.etree.pyd lxml.objectify.pyd markupsafe._speedups.pyd normalizer.pyd perfmon.pyd pyexpat.pyd
+select.pyd servicemanager.pyd simplejson._speedups.pyd sqlalchemy.cprocessors.pyd
+sqlalchemy.cresultproxy.pyd unicodedata.pyd win32api.pyd win32event.pyd win32evtlog.pyd
+win32gui.pyd win32pipe.pyd win32service.pyd win32wnet.pyd
+wx._controls_.pyd wx._core_.pyd wx._gdi_.pyd wx._misc_.pyd wx._windows_.pyd
+""".split()
+
+
+def install_delete_names() -> list[str]:
+    return [re.search(r'Name: "([^"]+)"', entry).group(1) for entry in sections()["InstallDelete"]]
+
+
 def test_install_delete_removes_only_2_1_3_files_under_the_app_and_start_menu_folders():
-    entries = sections()["InstallDelete"]
-    names = [re.search(r'Name: "([^"]+)"', entry).group(1) for entry in entries]
-    for required in ("library.zip", "*.pyd", "python27.dll", "w9xpopen.exe"):
-        assert rf"{{app}}\{required}" in names
+    names = install_delete_names()
     assert all(name.startswith(("{app}\\", "{group}\\")) for name in names)
     assert not any("appdata" in name.lower() for name in names)
+    assert not any("unins000" in name.lower() for name in names)  # the uninstaller is shared
+
+
+def test_install_delete_removes_every_2_1_3_program_file_by_name():
+    names = {name.lower() for name in install_delete_names()}
+    missing = [file for file in LEGACY_PROGRAM_FILES if rf"{{app}}\{file}".lower() not in names]
+    assert missing == []
+    assert {r"{app}\media", r"{app}\templates"} <= names  # 2.1.3's web files, replaced by the bundle
+
+
+def test_install_delete_has_no_wildcards_that_could_catch_3_0_files_or_user_files():
+    assert not [name for name in install_delete_names() if "*" in name or "?" in name]
+
+
+def test_install_delete_never_names_a_file_the_3_0_bundle_puts_in_the_app_folder():
+    # PyInstaller one-folder bundle: only the two executables sit in {app}; the rest is _internal.
+    ours = {"memoryserves.exe", "memoryserves-cli.exe", "_internal"}
+    names = {name.rsplit("\\", 1)[1].lower() for name in install_delete_names() if name.startswith("{app}")}
+    assert not names & ours
+    assert "memoryserves.exe" not in {file.lower() for file in LEGACY_PROGRAM_FILES}
 
 
 def test_nothing_deletes_the_data_folder_on_uninstall():
@@ -109,3 +147,60 @@ def test_the_bundle_is_taken_from_dist_and_the_program_can_be_launched_after_ins
     assert r'Source: "..\dist\MemoryServes\*"' in files and "recursesubdirs" in files
     launch = next(line for line in sections()["Run"] if "postinstall" in line)
     assert "memoryserves.exe" in launch and "skipifsilent" in launch
+
+
+# ------------------------------------------------------------------------------ [Code]
+
+
+def code() -> str:
+    return ISS[ISS.index("[Code]"):] if "[Code]" in ISS else ""
+
+
+def test_running_programs_are_stopped_before_files_are_replaced_and_before_uninstalling():
+    # Restart Manager can't close the hidden-window tray app (step 13, F-C), so the script does it.
+    assert setup_value("CloseApplications") == "no"
+    text = code()
+    assert "function PrepareToInstall(" in text
+    uninstall_step = text.split("procedure CurUninstallStepChanged(")[1]
+    assert "StopMemoryServes" in uninstall_step.split("usPostUninstall")[0]  # after the user confirmed
+    assert text.count("StopMemoryServes") >= 3  # the function, PrepareToInstall, the uninstall step
+
+
+def test_the_clean_quit_is_wm_close_to_the_tray_window_the_app_creates():
+    text = code()
+    assert f"'{tray.WINDOW_CLASS}'" in text and f"'{tray.WINDOW_TITLE}'" in text
+    assert "FindWindowW@user32.dll" in text and "PostMessageW@user32.dll" in text
+    assert "WM_CLOSE = $0010" in text
+
+
+def test_a_program_that_does_not_quit_is_force_killed_and_a_survivor_stops_the_install():
+    text = code()
+    assert "taskkill.exe" in text and "/F" in text
+    assert "memoryserves.exe" in text.lower() and "memoryserves-cli.exe" in text.lower()
+    assert "tasklist" in text.lower()
+    assert "Result :=" in text.split("function PrepareToInstall(")[1].split("end;")[0]
+
+
+def test_uninstalling_3_0_leaves_2_1_3s_settings_cfg_alone():
+    # The merged uninstall log lists 2.1.3's files, settings.cfg among them (step 13, F3).
+    text = code()
+    assert "procedure CurUninstallStepChanged(" in text
+    before = text.split("usUninstall")[1]
+    assert "settings.cfg" in text and "{localappdata}" in text
+    assert "usPostUninstall" in text
+    assert text.index("usUninstall") < text.index("usPostUninstall")
+    assert "FileCopy(" in before
+
+
+def test_the_firewall_task_says_private_networks_only():
+    task = next(entry for entry in sections()["Tasks"] if entry.startswith('Name: "firewall"'))
+    assert "Private networks only" in task
+    assert "Public network" in task and "ask" in task
+
+
+def test_the_manual_says_the_firewall_rule_is_private_only_and_what_to_do_on_a_public_network():
+    manual = (Path(__file__).resolve().parent.parent / "docs" / "manual" / "source" / "installing.rst").read_text(
+        encoding="utf-8")
+    assert "**Private networks only**" in manual
+    assert "Public network" in manual and "set the network to Private" in manual
+    assert "Windows Firewall prompt" in manual
