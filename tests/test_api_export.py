@@ -11,6 +11,7 @@ import pytest
 from memoryserves import auth
 from memoryserves.api_v1 import IMPORT_FAILED
 from memoryserves.tmx import validator
+from tests.test_export import NASTY
 
 V1 = "/api/v1"
 ADMIN_PW = "admin-pass"
@@ -160,3 +161,23 @@ def test_export_endpoints_follow_import_failed_mode(app_client, path):
     response = get(app_client, V1 + path)
     assert response.status == 500
     assert json.loads(response.body) == {"error": {"code": "internal", "message": IMPORT_FAILED}}
+
+
+# ---------------------------------------------------------------------------- the nastiest data, end to end
+
+
+def test_nasty_characters_export_as_parsable_files_through_the_api_and_the_web(app_client, store):
+    memory = store.create_memory({"name": NASTY[:40], "memtype": "m", "creator": NASTY,
+                                  "source_language": "Japanese", "target_language": "English"})  # fmt: skip
+    store.upsert_record(memory.id, {"source": NASTY, "trans": NASTY, "context": NASTY, "created_by": NASTY,
+                                    "modified_by": NASTY})  # fmt: skip
+    paths = [f"{V1}/memories/{memory.id}/export?format=felix", f"{V1}/memories/{memory.id}/export?format=tmx",
+             f"/memories/download/{memory.id}", f"/memories/download-tmx/{memory.id}"]  # fmt: skip
+    for path in paths:
+        response = get(app_client, path)
+        assert response.status == 200, path
+        root = ET.fromstring(response.body)  # a strict parser: well-formed
+        assert root.tag in ("memory", "tmx"), path
+        assert "attachment" in response.header("Content-Disposition")
+        if root.tag == "tmx":
+            assert validator.validate_data(response.body)

@@ -36,7 +36,8 @@ ALL_ZIP_NAME = "memory-serves-export.zip"
 PAGE_SIZE = 1000  # records read from the store at a time
 _CONTROL_CHARS = [*range(1, 10), 11, 12, *range(14, 32), 127]  # Felix writes 1-31 and 127 as &#N;; LF, CR stay
 _NON_CHAR = re.compile("[\ufffe\uffff]")
-_RESERVED_NAME = re.compile(r"(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])", re.IGNORECASE)
+_RESERVED_NAME = re.compile(  # Microsoft: CON PRN AUX NUL, COM0-9 and LPT0-9 (also with superscript digits), CONIN$ CONOUT$
+    r"(CON|PRN|AUX|NUL|(COM|LPT)[0-9\u00b9\u00b2\u00b3]|CONIN\$|CONOUT\$)", re.IGNORECASE)
 logger = logging.getLogger(__name__)
 _SURROGATE = re.compile("[\ud800-\udfff]")
 _PAIR = re.compile("[\ud800-\udbff][\udc00-\udfff]")
@@ -74,17 +75,38 @@ def _clean_logged(text: str, where: str) -> str:
     return text
 
 
-def _clean_record(record: Record) -> Record:
-    values = {}
-    fields = []
-    for name in ("source", "trans", "context", "created_by", "modified_by"):
-        values[name], replaced = _scrub(getattr(record, name))
-        if replaced:
-            fields.append(name)
-    if fields:
-        logger.warning("Export replaced characters XML cannot hold (lone surrogates, U+FFFE or U+FFFF) with "
-                       "U+FFFD in memory %d, record %d: %s", record.memory_id, record.id, ", ".join(fields))
-    return replace(record, **values)
+MAX_LOGGED_RECORDS = 20  # warnings per export call; the rest are counted in one summary line
+
+
+class _RecordCleaner:
+    """``clean`` for records, logging the first ``MAX_LOGGED_RECORDS`` affected ones and then, at ``finish``,
+    one summary line per memory with the total."""
+
+    def __init__(self):
+        self.affected: dict[int, int] = {}
+        self.logged = 0
+
+    def __call__(self, record: Record) -> Record:
+        values = {}
+        fields = []
+        for name in ("source", "trans", "context", "created_by", "modified_by"):
+            values[name], replaced = _scrub(getattr(record, name))
+            if replaced:
+                fields.append(name)
+        if not fields:
+            return replace(record, **values)  # a joined pair still changes the text
+        self.affected[record.memory_id] = self.affected.get(record.memory_id, 0) + 1
+        if self.logged < MAX_LOGGED_RECORDS:
+            self.logged += 1
+            logger.warning("Export replaced characters XML cannot hold (lone surrogates, U+FFFE or U+FFFF) with "
+                           "U+FFFD in memory %d, record %d: %s", record.memory_id, record.id, ", ".join(fields))
+        return replace(record, **values)
+
+    def finish(self) -> None:
+        if sum(self.affected.values()) > MAX_LOGGED_RECORDS:
+            for memory_id, count in self.affected.items():
+                logger.warning("Export replaced characters XML cannot hold in %d records of memory %d "
+                               "(the first %d are listed above)", count, memory_id, MAX_LOGGED_RECORDS)
 
 
 def _file_name(name: str, memory_id: int) -> str:
@@ -167,9 +189,11 @@ def felix_xml_bytes(records: Iterable[Record], *, is_memory: bool, creator: str,
     """A Felix memory (``is_memory``) or glossary file holding ``records`` in the order given."""
     body = []
     count = 0
+    cleaner = _RecordCleaner()
     for record in records:
-        body.append(_record_xml(_clean_record(record)))
+        body.append(_record_xml(cleaner(record)))
         count += 1
+    cleaner.finish()
     head = [
         '<?xml version="1.0" encoding="UTF-8"?>\n',
         "<!DOCTYPE memory >\n",
@@ -191,9 +215,10 @@ def felix_xml_bytes(records: Iterable[Record], *, is_memory: bool, creator: str,
 
 def tmx_bytes(records: Iterable[Record], *, source_language: str, target_language: str) -> bytes:
     """A TMX 1.4 file of ``records`` (sorted by id)."""
-    return create_tmx(
-        [_clean_record(r) for r in records], source_language=source_language, target_language=target_language
-    )
+    cleaner = _RecordCleaner()
+    cleaned = [cleaner(r) for r in records]
+    cleaner.finish()
+    return create_tmx(cleaned, source_language=source_language, target_language=target_language)
 
 
 # ---------------------------------------------------------------------------- memories

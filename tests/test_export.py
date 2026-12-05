@@ -316,7 +316,10 @@ def test_felix_xml_has_creator_and_modified_by_after_ref_count(store):
 
 @pytest.mark.parametrize("name,expected", [
     ("con", "_con.ftm"), ("CON", "_CON.ftm"), ("Aux", "_Aux.ftm"), ("nul", "_nul.ftm"), ("prn", "_prn.ftm"),
-    ("COM1", "_COM1.ftm"), ("com9", "_com9.ftm"), ("LPT3", "_LPT3.ftm"), ("lpt0", "lpt0.ftm"),
+    ("COM1", "_COM1.ftm"), ("com9", "_com9.ftm"), ("LPT3", "_LPT3.ftm"), ("lpt0", "_lpt0.ftm"), ("com0", "_com0.ftm"),
+    ("COM" + chr(0xB9), "_COM" + chr(0xB9) + ".ftm"), ("lpt" + chr(0xB2), "_lpt" + chr(0xB2) + ".ftm"),
+    ("COM" + chr(0xB3), "_COM" + chr(0xB3) + ".ftm"), ("CONIN$", "_CONIN$.ftm"), ("conout$", "_conout$.ftm"),
+    ("CONIN", "CONIN.ftm"),
     ("COM10", "COM10.ftm"), ("console", "console.ftm"), ("con.txt", "_con.ftm"), ("my con", "my_con.ftm"),
 ])  # fmt: skip
 def test_reserved_windows_names_get_a_prefix(store, name, expected):
@@ -349,3 +352,45 @@ def test_nothing_is_logged_when_nothing_is_replaced(store, caplog):
         export.felix_xml(store, memory.id)
         export.tmx(store, memory.id)
     assert caplog.records == []
+
+
+# ---------------------------------------------------------------------------- warning volume
+
+
+def bad_records(store, memory, count):
+    for i in range(count):
+        add(store, memory, f"bad{i}\ud800", f"t{i}")
+
+
+def export_warnings(caplog):
+    return [r.getMessage() for r in caplog.records if r.name == "memoryserves.export"]
+
+
+def test_the_first_20_affected_records_are_logged_then_one_summary(store, caplog):
+    memory = seed_memory(store)
+    bad_records(store, memory, 25)
+    with caplog.at_level("WARNING", logger="memoryserves.export"):
+        export.felix_xml(store, memory.id)
+    lines = export_warnings(caplog)
+    assert len(lines) == 21
+    assert all(f"memory {memory.id}, record" in line for line in lines[:20])
+    assert f"25 records of memory {memory.id}" in lines[20] and "first 20" in lines[20]
+
+
+def test_exactly_20_affected_records_need_no_summary(store, caplog):
+    memory = seed_memory(store)
+    bad_records(store, memory, 20)
+    with caplog.at_level("WARNING", logger="memoryserves.export"):
+        export.tmx(store, memory.id)
+    assert len(export_warnings(caplog)) == 20
+
+
+def test_each_memory_in_the_zip_has_its_own_cap_and_summary(store, caplog):
+    first, second = seed_memory(store), seed_memory(store, name="Second")
+    bad_records(store, first, 22)
+    bad_records(store, second, 30)
+    with caplog.at_level("WARNING", logger="memoryserves.export"):
+        export.all_zip(store)
+    lines = export_warnings(caplog)
+    assert len(lines) == 42
+    assert f"22 records of memory {first.id}" in lines[20] and f"30 records of memory {second.id}" in lines[41]
