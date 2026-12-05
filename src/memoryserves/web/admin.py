@@ -9,6 +9,8 @@ Changes from 2.x:
 - The welcome page creates the first admin only while there are no users (checked in the store's
   write transaction, ``Store.create_first_user``).
 - A user who isn't ``site_admin`` can edit only their own name and password, not their role.
+- A new password or role ends the user's API tokens and web sessions (``auth.credential_stamp``),
+  except the session that made the change for itself.
 - Delete, log out and clear log are POST forms; the log pages need ``site_admin``.
 """
 
@@ -248,6 +250,7 @@ class Users:
     def submitedit(self, userid, name="", password="", confirm="", role=None, **_ignored):
         require_post()
         user, is_admin = self.editable(userid)
+        me_id = ctx.current_user(self.state).id
         fields = {}
         if role is not None and role != user.role:
             if not is_admin:
@@ -266,6 +269,8 @@ class Users:
         except (KeyConflict, ValueError) as details:
             ctx.feedback_error(f"Could not save the account: {details}")
             raise cherrypy.HTTPRedirect(f"/users/edit/{user.id}", 303) from None
+        if user.id == me_id and ("password_hash" in fields or "role" in fields):
+            ctx.log_in(user)  # the new password or role ended every session of the user; keep this one
         ctx.log_info(self.state, f"Edited user account: {user.name}")
         ctx.feedback_success("Successfully edited account.")
         raise cherrypy.HTTPRedirect(f"/users/view/{user.id}", 303)

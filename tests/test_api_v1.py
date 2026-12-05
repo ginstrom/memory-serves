@@ -277,9 +277,22 @@ def test_admin_has_what_anon_lacks(api, users, mem):
 
 
 def test_a_demoted_user_loses_privileges_at_once(api, store, users, mem):
+    """A role change ends the user's tokens (review finding 5); after logging in again they have
+    the new role's privileges."""
     admin, _ = users
     api.login("admin", ADMIN_PW)
     store.update_user(admin.id, {"role": "guest"})
+    assert api.call("POST", f"{V1}/memories", {"name": "x", "memtype": "m"}).status == 401
+    api.login("admin", ADMIN_PW)
+    assert api.call("POST", f"{V1}/memories", {"name": "x", "memtype": "m"}).status == 403
+
+
+def test_privilege_changes_apply_to_existing_tokens_at_once(api, store, users, mem):
+    """Privileges belong to roles and are read per request, so tokens need not end."""
+    api.login("translator", USER_PW)
+    privileges = auth.default_privileges()
+    privileges["user"]["tm_create"] = False
+    store.set_setting("privileges", privileges)
     assert api.call("POST", f"{V1}/memories", {"name": "x", "memtype": "m"}).status == 403
 
 

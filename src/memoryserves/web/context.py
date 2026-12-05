@@ -1,8 +1,10 @@
 """Per-request helpers for the web handlers (replaces 2.1.3's ``cherrybase.py``).
 
-The session holds only the logged-in user's id (``user_id``), the CSRF token and the flash
-messages. The user is re-read from the store on every request, so deleting or demoting a user
-takes effect at once. Privileges come from the store (``auth.has_priv``).
+The session holds only the logged-in user's id (``user_id``) and credential stamp
+(``auth.credential_stamp``), the CSRF token and the flash messages. The user is re-read from the
+store on every request, so deleting or demoting a user takes effect at once, and a session ends
+when its user's password or role changes (whoever changed it). Privileges come from the store
+(``auth.has_priv``).
 """
 
 import functools
@@ -20,6 +22,7 @@ from memoryserves.web import csrf
 logger = logging.getLogger(__name__)
 
 SESSION_USER = "user_id"
+SESSION_STAMP = "user_stamp"
 SESSION_MESSAGES = "msgs"
 
 
@@ -27,13 +30,16 @@ SESSION_MESSAGES = "msgs"
 
 
 def current_user(state) -> User | None:
-    """The logged-in user as the store has it now, or None."""
+    """The logged-in user as the store has it now, or None. A session whose user is gone, or
+    whose password or role has changed since it logged in, is logged out."""
     user_id = cherrypy.session.get(SESSION_USER)
     if user_id is None or state.store is None:
         return None
     user = state.store.get_user(user_id)
-    if user is None:
+    if user is None or cherrypy.session.get(SESSION_STAMP) != auth.credential_stamp(user):
         cherrypy.session.pop(SESSION_USER, None)
+        cherrypy.session.pop(SESSION_STAMP, None)
+        return None
     return user
 
 
@@ -44,11 +50,13 @@ def log_in(user: User) -> None:
     cherrypy.session.clear()
     cherrypy.session[SESSION_MESSAGES] = messages
     cherrypy.session[SESSION_USER] = user.id
+    cherrypy.session[SESSION_STAMP] = auth.credential_stamp(user)
     csrf.new_token()
 
 
 def log_out() -> None:
     cherrypy.session.pop(SESSION_USER, None)
+    cherrypy.session.pop(SESSION_STAMP, None)
     cherrypy.session.regenerate()
     csrf.new_token()
 

@@ -12,6 +12,8 @@ The Users page shows a list of user accounts. If you're logged in as an administ
 
 If you're not logged in, or you're logged in as a non-administrator, then there will only be a "View" link next to each account. If you're logged in as a non-administrator, you can edit your own user account (e.g. setting a new password), but nobody else's. You also can't change your account type from "user" to "admin" -- an administrator account is needed to do that.
 
+Changing an account's password or type logs that account out everywhere: its other browser sessions end, and Felix (or any other program using the API) has to log in again. The browser where you made the change stays logged in. ``memoryserves-cli reset-admin`` logs the ``admin`` account out the same way.
+
 On the :ref:`preferences` page, you can configure the preferences for each user type: admin, user, guest, and "anon" (users who are not logged in are treated as "anon").
 
 Logs

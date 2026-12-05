@@ -26,6 +26,7 @@ __all__ = [
     "Unauthenticated",
     "attribute_user",
     "authenticate",
+    "credential_stamp",
     "default_privileges",
     "has_priv",
     "hash_password",
@@ -183,13 +184,27 @@ def authenticate(store, name: str, password: str) -> User | None:
 # ------------------------------------------------------------------------ tokens
 
 
+def credential_stamp(user: User) -> str:
+    """A digest of the user's role and password hash, kept with each API token and web session.
+
+    A token or session is good only while its stamp still matches the user as the store has it,
+    so a new password (every hash has a fresh salt) or a new role ends all of them at once,
+    whoever wrote the change: the web pages, ``memoryserves-cli reset-admin`` or another process.
+    A rename keeps them. The stamp is not a secret; it never leaves the server.
+    """
+    data = f"{user.role}\0{user.password_hash}".encode("utf-8", "surrogatepass")
+    return hashlib.sha256(data).hexdigest()
+
+
+
 class TokenStore:
     """API tokens, in memory, lost on restart; clients log in again on 401.
 
     A token is good for ``ttl`` after its last successful lookup (sliding expiry). ``lookup``
-    re-reads the user from ``store`` every time, so a deletion or role change takes effect at
-    once. A token is bound to the user id; user ids are never reused (``users.id`` is
-    AUTOINCREMENT), so a token can't pass to a later user, and a rename keeps the user's tokens.
+    re-reads the user from ``store`` every time, so a deletion takes effect at once, and a new
+    password or role ends the token (``credential_stamp``). A token is bound to the user id; user
+    ids are never reused (``users.id`` is AUTOINCREMENT), so a token can't pass to a later user,
+    and a rename keeps the user's tokens.
     ``clock`` (seconds, monotonic) is injectable for tests. Thread-safe.
     """
 
@@ -198,7 +213,7 @@ class TokenStore:
         self._ttl = ttl.total_seconds()
         self._clock = clock
         self._lock = threading.Lock()
-        self._tokens: dict[str, tuple[int, float]] = {}  # token -> (user id, expires at)
+        self._tokens: dict[str, tuple[int, str, float]] = {}  # token -> (user id, credential stamp, expires at)
 
     def __len__(self) -> int:
         """The number of tokens held, expired ones not yet purged included (diagnostic)."""
@@ -209,20 +224,21 @@ class TokenStore:
         token = secrets.token_urlsafe(_TOKEN_BYTES)
         with self._lock:
             now = self._clock()
-            for old in [t for t, (_, expires) in self._tokens.items() if expires <= now]:
+            for old in [t for t, (_, _, expires) in self._tokens.items() if expires <= now]:
                 del self._tokens[old]
-            self._tokens[token] = (user.id, now + self._ttl)
+            self._tokens[token] = (user.id, credential_stamp(user), now + self._ttl)
         return token
 
     def lookup(self, token: str | None) -> User | None:
-        """The token's user as the store has it now, else None. A hit restarts the ttl."""
+        """The token's user as the store has it now, else None (also when the user's password or
+        role has changed since the token was issued). A hit restarts the ttl."""
         if not token:
             return None
         with self._lock:
             entry = self._tokens.get(token)
             if entry is None:
                 return None
-            user_id, expires = entry
+            user_id, stamp, expires = entry
             if self._clock() >= expires:
                 del self._tokens[token]
                 return None
@@ -230,15 +246,15 @@ class TokenStore:
         with self._lock:
             # Another lookup of this token may have slid its expiry meanwhile, so check that the
             # token is still held and unexpired, not that the entry is unchanged. A token's user
-            # id never changes, and a revoked token is never issued again.
+            # id and stamp never change, and a revoked token is never issued again.
             current = self._tokens.get(token)
             if current is None:
                 return None  # revoked, or expired and purged, while the store was read
             now = self._clock()
-            if now >= current[1] or user is None:
+            if now >= current[2] or user is None or credential_stamp(user) != stamp:
                 del self._tokens[token]
                 return None
-            self._tokens[token] = (user_id, now + self._ttl)
+            self._tokens[token] = (user_id, stamp, now + self._ttl)
         return user
 
     def revoke(self, token: str | None) -> None:

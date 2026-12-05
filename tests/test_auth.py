@@ -525,12 +525,22 @@ def test_issue_holds_the_lock_while_it_purges_and_adds(store, ryan):
     assert len(tokens) == 2
 
 
-def test_a_role_change_shows_on_the_next_lookup(tokens, store, ryan):
+def test_a_role_change_ends_the_token(tokens, store, ryan):
+    """Review finding 5: a new role (or password) ends the user's tokens; they log in again."""
     token = tokens.issue(ryan)
     store.update_user(ryan.id, {"role": "guest"})
-    assert tokens.lookup(token).role == "guest"
-    store.update_user(ryan.id, {"role": "admin"})
-    assert tokens.lookup(token).role == "admin"
+    assert tokens.lookup(token) is None
+    store.update_user(ryan.id, {"role": "user"})
+    assert tokens.lookup(token) is None  # revoked for good, even when the role is changed back
+    assert tokens.lookup(tokens.issue(store.get_user(ryan.id))).role == "user"
+
+
+def test_a_password_change_ends_the_token_but_a_rename_does_not(tokens, store, ryan):
+    token = tokens.issue(ryan)
+    store.update_user(ryan.id, {"name": "ryan2", "ip": "10.0.0.1"})
+    assert tokens.lookup(token).name == "ryan2"
+    store.update_user(ryan.id, {"password_hash": auth.hash_password("same-or-not")})
+    assert tokens.lookup(token) is None
 
 
 def test_lookup_returns_the_users_current_fields(tokens, store, ryan):
