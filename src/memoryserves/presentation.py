@@ -26,6 +26,7 @@ from mako.lookup import TemplateLookup
 from markupsafe import Markup
 
 from memoryserves import __version__
+from memoryserves.settings import APP_FOLDER
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +149,9 @@ def format_num(num) -> str:
 
 
 def module_directory() -> Path | None:
-    r"""Where Mako keeps compiled template modules: ``%LOCALAPPDATA%\MemoryServes\templates-<version>``.
+    r"""Where Mako keeps compiled template modules: ``%LOCALAPPDATA%\Memory Serves 3\templates-<version>``.
+
+    Not 2.x's ``%LOCALAPPDATA%\MemoryServes``: 3.x creates none of 2.x's folders (``settings.APP_FOLDER``).
 
     Compiled modules are imported as code, so the folder must be writable only by the account
     running the server. That's the per-user local app data folder (for a server running as SYSTEM,
@@ -159,7 +162,7 @@ def module_directory() -> Path | None:
     local = os.environ.get("LOCALAPPDATA")
     if not local:
         return None
-    return Path(local) / "MemoryServes" / f"templates-{__version__}"
+    return Path(local) / APP_FOLDER / f"templates-{__version__}"
 
 
 def usable_module_directory() -> Path | None:

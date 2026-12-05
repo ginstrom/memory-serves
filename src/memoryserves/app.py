@@ -31,6 +31,7 @@ from memoryserves.store import Store
 logger = logging.getLogger(__name__)
 
 DEFAULT_PORT = settings.PORT  # 8765
+APP_FOLDER = settings.APP_FOLDER  # "Memory Serves 3"
 STORE_NAME = "memoryserves.db"
 LOG_NAME = "memoryserves.log"
 LOG_MAX_BYTES = 5 * 1024 * 1024
@@ -79,12 +80,12 @@ class AppState:
 
 
 def default_data_folder() -> Path:
-    """``%ProgramData%\\MemoryServes\\data`` (2.x's default)."""
-    return Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "MemoryServes" / "data"
+    """``%ProgramData%\\Memory Serves 3\\data``. Not 2.x's ``MemoryServes`` folder (see ``settings.APP_FOLDER``)."""
+    return Path(os.environ.get("ProgramData", r"C:\ProgramData")) / APP_FOLDER / "data"
 
 
 def log_folder_for(data_folder: Path) -> Path:
-    """The logs sit beside the data folder: ``...\\MemoryServes\\logs``."""
+    """The logs sit beside the data folder: ``...\\Memory Serves 3\\logs``."""
     return Path(data_folder).parent / "logs"
 
 
@@ -156,8 +157,8 @@ def legacy_2x_folders(env=None) -> list[Path]:
 
     2.x (``loc.get_local_app_data_folder``) used ``%ProgramData%\\MemoryServes`` if that was a
     folder, else ``%LOCALAPPDATA%\\MemoryServes`` of the user running it, with the data (and
-    ``prefs.pickle``) in its ``data`` subfolder. 3.0 may have made the ProgramData folder itself,
-    so both are searched for 2.x data, ProgramData first. Tests replace this function.
+    ``prefs.pickle``) in its ``data`` subfolder. Both are searched for 2.x data, ProgramData first
+    (3.x never creates either: its own folder is ``APP_FOLDER``). Tests replace this function.
     """
     env = os.environ if env is None else env
     return [Path(env[var]) / "MemoryServes" / "data" for var in ("ProgramData", "LOCALAPPDATA") if env.get(var)]

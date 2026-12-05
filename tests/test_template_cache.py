@@ -10,7 +10,8 @@ from memoryserves import __version__, presentation
 def test_compiled_templates_go_to_the_per_user_local_app_data(monkeypatch, tmp_path):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "AppData" / "Local"))
     folder = presentation.module_directory()
-    assert folder == tmp_path / "AppData" / "Local" / "MemoryServes" / f"templates-{__version__}"
+    # Not %LOCALAPPDATA%\MemoryServes: that is 2.x's folder, and 3.0 creates none of 2.x's folders.
+    assert folder == tmp_path / "AppData" / "Local" / "Memory Serves 3" / f"templates-{__version__}"
 
 
 def test_compiled_templates_are_never_in_a_shared_temp_folder(monkeypatch, tmp_path):

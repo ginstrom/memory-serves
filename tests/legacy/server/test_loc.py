@@ -2,7 +2,7 @@ r"""2.x ``loc`` tests, ported to the C9 locations in memoryserves.app (step 05).
 
 2.x found its folders next to the module or the frozen exe and copied resources into
 ``%LOCALAPPDATA%``. 3.x keeps templates and static files inside the package and data in
-``%ProgramData%\MemoryServes\data`` (C9), so these tests now check ``app.default_data_folder``,
+``%ProgramData%\Memory Serves 3\data`` (C9, amended by review finding 3), so these tests now check ``app.default_data_folder``,
 ``log_folder_for``, ``resolve_data_folder`` and the package folders. Deleted, with nothing left to
 test: ``module_path`` and ``we_are_frozen`` (TestGetModulePath, the frozen variants of TestGetDir),
 ``get_local_app_data_folder``/``get_ms_dir`` (TestGetFakedDirs) and ``ensure_res_dir``
@@ -28,15 +28,15 @@ class TestGetDir:
 
     def test_data(self, monkeypatch):
         monkeypatch.setenv("ProgramData", r"C:\common")
-        assert app.default_data_folder() == Path(r"C:\common\MemoryServes\data")
+        assert app.default_data_folder() == Path(r"C:\common\Memory Serves 3\data")
 
     def test_log(self):
-        assert app.log_folder_for(Path(r"C:\common\MemoryServes\data")) == Path(r"C:\common\MemoryServes\logs")
+        assert app.log_folder_for(Path(r"C:\common\Memory Serves 3\data")) == Path(r"C:\common\Memory Serves 3\logs")
 
     def test_compiled_templates_are_not_in_the_install_folder(self):
         # Where they do go (per-user local app data) is tested in tests/test_template_cache.py.
         folder = presentation.module_directory()
-        assert folder is None or "MemoryServes" in str(folder)
+        assert folder is None or "Memory Serves 3" in str(folder)
         assert folder is None or not str(folder).startswith(str(presentation.TEMPLATE_DIR))
 
 

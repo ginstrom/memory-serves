@@ -105,14 +105,14 @@ def test_install_delete_never_names_a_file_the_3_0_bundle_puts_in_the_app_folder
 def test_nothing_deletes_the_data_folder_on_uninstall():
     assert "UninstallDelete" not in sections()
     data_dirs = [line for line in sections()["Dirs"] if "{commonappdata}" in line]
-    assert len(data_dirs) == 3  # MemoryServes, data, logs
+    assert len(data_dirs) == 3  # Memory Serves 3, data, logs
     assert all("uninsneveruninstall" in line for line in data_dirs)
     assert not any("commonappdata" in line and "Type: files" in line for line in sections()["InstallDelete"])
 
 
 def test_data_and_log_folders_are_writable_by_the_signed_in_user():
     dirs = {line.split('"')[1]: line for line in sections()["Dirs"]}
-    for name in (r"{commonappdata}\MemoryServes\data", r"{commonappdata}\MemoryServes\logs"):
+    for name in (r"{commonappdata}\Memory Serves 3\data", r"{commonappdata}\Memory Serves 3\logs"):
         assert "Permissions: users-modify" in dirs[name]
 
 
@@ -222,7 +222,7 @@ def test_the_settings_backup_survives_the_uninstaller_and_is_removed_only_after_
     text = code()
     step = text.split("procedure CurUninstallStepChanged(")[1]
     backup = text.split("function SettingsBackup: String;")[1].split("end;")[0]
-    assert r"{commonappdata}\MemoryServes\settings.cfg.2x-backup" in backup  # not {tmp}
+    assert r"{commonappdata}\Memory Serves 3\settings.cfg.2x-backup" in backup  # not {tmp}
     save, restore = step.split("usPostUninstall")
     assert "CopyFile(LegacySettings, SettingsBackup" in save
     assert "CopyFile(SettingsBackup, LegacySettings" in restore
@@ -234,3 +234,22 @@ def test_the_settings_backup_survives_the_uninstaller_and_is_removed_only_after_
     assert "DeleteFile(SettingsBackup)" in success and "DeleteFile" not in failure
     assert "SuppressibleMsgBox" in failure and "SettingsBackup" in failure
     assert text.index("CopyFile(LegacySettings") < text.index("CopyFile(SettingsBackup")
+
+
+def test_3_0_creates_nothing_in_the_2_x_folders():
+    r"""2.1.3 uses %ProgramData%\MemoryServes whenever that folder exists, so 3.0 must not create it:
+    after uninstalling 3.0, a reinstalled 2.1.3 would ignore its data in %LOCALAPPDATA%\MemoryServes
+    (review finding 3). 3.0's folders are "Memory Serves 3"; the only 2.x path the script names is
+    2.1.3's settings.cfg, which it backs up and restores."""
+    dirs = [line.split('"')[1] for line in sections()["Dirs"]]
+    assert dirs == [r"{commonappdata}\Memory Serves 3", r"{commonappdata}\Memory Serves 3\data",
+                    r"{commonappdata}\Memory Serves 3\logs"]  # fmt: skip
+    script = "".join(line + "\n" for line in ISS.splitlines() if not line.strip().startswith(";"))
+    assert r"{commonappdata}\MemoryServes" not in script
+    assert re.findall(r"\{localappdata\}\\MemoryServes[^'\"]*", script) == [r"{localappdata}\MemoryServes\settings.cfg"]
+
+
+def test_the_folder_names_match_the_program():
+    assert app.default_data_folder().parent.name == app.APP_FOLDER == "Memory Serves 3"
+    for sub in ("data", "logs"):
+        assert "{commonappdata}" + "\\" + app.APP_FOLDER + "\\" + sub in ISS

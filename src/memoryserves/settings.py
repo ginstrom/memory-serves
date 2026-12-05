@@ -13,6 +13,10 @@ from typing import Any
 from memoryserves import matching
 
 PORT = 8765  # 2.x Settings.PORT
+# The folder 3.x keeps its files in, under %ProgramData% (data, logs) and %LOCALAPPDATA% (compiled templates).
+# Not 2.x's "MemoryServes": 2.1.3 uses %ProgramData%\MemoryServes whenever it exists, so a 3.x that created it
+# would make a reinstalled 2.1.3 ignore its data in %LOCALAPPDATA%\MemoryServes (review finding 3).
+APP_FOLDER = "Memory Serves 3"
 NUM_THREADS = 5  # 2.x Settings.NUM_THREADS
 MAX_NUM_RESULTS = 20  # 2.x Settings.MAX_NUM_RESULTS
 

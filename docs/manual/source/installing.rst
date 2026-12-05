@@ -39,12 +39,16 @@ Where things are
 
 Your data, and the log, are kept apart from the program, so an upgrade or an uninstall never touches them:
 
-- Memories, glossaries and users: ``C:\ProgramData\MemoryServes\data\memoryserves.db``
-- Log: ``C:\ProgramData\MemoryServes\logs\memoryserves.log``
+- Memories, glossaries and users: ``C:\ProgramData\Memory Serves 3\data\memoryserves.db``
+- Log: ``C:\ProgramData\Memory Serves 3\logs\memoryserves.log``
 
-You can choose another folder with the **Data folder** preference, or with ``--data-folder`` on the command line. The log then goes to a ``logs`` folder next to the custom data folder (for ``D:\TM\data``, ``D:\TM\logs``). The installer sets up permissions only for the default folders under ``C:\ProgramData``, so a custom data folder and its ``logs`` folder must be writable by the account that runs the server. Back up the data folder by copying ``memoryserves.db`` while Memory Serves isn't running, or use an export (:doc:`exporting`).
+The folder is called "Memory Serves 3", not "MemoryServes" as in 2.x, so that Memory Serves 3 never creates or changes 2.x's folders (see `Going back to 2.1.3`_).
 
-The server also keeps compiled copies of its web page templates in ``%LOCALAPPDATA%\MemoryServes`` of the account that runs it. They can be deleted at any time; they are rebuilt when needed.
+Every account that can sign in to this computer can read and change the files in ``C:\ProgramData\Memory Serves 3\data`` and ``logs``: the installer lets all local users modify them, so that the server works for whoever starts it. That includes the database with the users' password hashes, so run Memory Serves on a computer whose local accounts you trust.
+
+The **Preferences** page shows the data folder in use; it can't be changed there. To use another folder, start the server with ``--data-folder`` (for example ``memoryserves.exe --data-folder "D:\TM\data"``, or ``memoryserves-cli serve --data-folder "D:\TM\data"``). The log then goes to a ``logs`` folder next to the custom data folder (for ``D:\TM\data``, ``D:\TM\logs``). The installer sets up permissions only for the default folders under ``C:\ProgramData``, so a custom data folder and its ``logs`` folder must be writable by the account that runs the server. Back up the data folder by copying ``memoryserves.db`` while Memory Serves isn't running, or use an export (:doc:`exporting`).
+
+The server also keeps compiled copies of its web page templates in ``%LOCALAPPDATA%\Memory Serves 3`` of the account that runs it. They can be deleted at any time; they are rebuilt when needed.
 
 .. index:: upgrade, 2.1.3, import
 
@@ -62,7 +66,7 @@ Things to know:
 - **Custom data folder.** With a custom ``--data-folder``, the first start still imports 2.x data from ``C:\ProgramData\MemoryServes\data`` or ``%LOCALAPPDATA%\MemoryServes\data`` if the custom folder has none.
 - **Running as a service, or as another account.** The importer looks in the ``%LOCALAPPDATA%`` of the account that runs the server. If the server runs as a Windows service, or under another user than the one who used 2.1.3, it won't find 2.x data kept in someone's ``%LOCALAPPDATA%``. Import it by hand instead, once, with the server stopped::
 
-	memoryserves-cli import-legacy "C:\path\to\the\2.x\data\folder" --db "C:\ProgramData\MemoryServes\data\memoryserves.db"
+	memoryserves-cli import-legacy "C:\path\to\the\2.x\data\folder" --db "C:\ProgramData\Memory Serves 3\data\memoryserves.db"
 
 - **Reverse proxy.** "Retry import" and "Import 2.x data" are allowed from the computer the server runs on, without a login, because that is where 2.x kept its data. A reverse proxy running on the same computer makes every request look as though it came from there. If you put Memory Serves behind one, **block** ``/admin/importlegacy`` in the proxy (or don't use a proxy until the import is done).
 - **Permissions.** The 2.x permissions are kept as they were. 2.1.3 gave every user type every privilege unless you changed that, so after the upgrade anonymous visitors ("anon") may have Site Admin, which lets anyone who can reach the server administer it. The import summary and a warning on every page say so; review the permissions as described in :ref:`permissions`.
@@ -74,7 +78,12 @@ Things to know:
 Going back to 2.1.3
 ----------------------
 
-Uninstall Memory Serves 3 and install 2.1.3 again. Uninstalling 3.0 also removes the 2.1.3 program files it replaced and, in ``%LOCALAPPDATA%\MemoryServes``, 2.1.3's ``media`` and ``modules`` folders, its licence files (``MITLicense.txt``, ``MITLicenseJ.txt``) and ``msversion.txt``; installing 2.1.3 again puts them back. 2.1.3's ``settings.cfg`` is kept, for the Windows account that runs the uninstaller (another account's copy is removed). Installing 2.1.3 again then replaces ``settings.cfg`` with its default, so before you reinstall 2.1.3, copy ``%LOCALAPPDATA%\MemoryServes\settings.cfg`` somewhere safe, and copy it back afterwards. 2.1.3 still finds its own data files, which Memory Serves 3 never changed. **Any edits made while 3.0 was running are not in them.** Export what you want to keep first (:doc:`exporting`).
+Uninstall Memory Serves 3, then install 2.1.3 again.
+
+- **Program files.** Memory Serves 3 took over 2.1.3's uninstall entry, so uninstalling it also removes what was left of the 2.1.3 installation: in ``%LOCALAPPDATA%\MemoryServes`` of the account that installed 2.1.3, its ``media`` and ``modules`` folders, its licence files (``MITLicense.txt``, ``MITLicenseJ.txt``) and ``msversion.txt``. Installing 2.1.3 again puts them back.
+- **settings.cfg.** 2.1.3's ``settings.cfg`` in that folder is kept when the uninstaller runs as the account that installed 2.1.3 (run by another account, the uninstaller removes it). Installing 2.1.3 again replaces it with its default anyway, so before you reinstall 2.1.3, copy ``%LOCALAPPDATA%\MemoryServes\settings.cfg`` somewhere safe, and copy it back afterwards.
+- **2.x data.** Memory Serves 3 only read the 2.x data files (``data.pk`` or ``data.db``, and ``prefs.pickle``), and never creates 2.x's ``C:\ProgramData\MemoryServes`` or ``%LOCALAPPDATA%\MemoryServes`` folders, so 2.1.3 finds its data where it left it, as it was before the upgrade. **Edits made while 3.0 was running are not in it.** Export what you want to keep first (:doc:`exporting`) and upload it into 2.1.3 afterwards.
+- **3.0's data.** The uninstaller leaves ``C:\ProgramData\Memory Serves 3`` (the 3.0 database and log) and each account's ``%LOCALAPPDATA%\Memory Serves 3`` (compiled templates). 2.1.3 doesn't use them; delete them by hand when you no longer need them.
 
 .. index:: record, edit, replace
 

@@ -41,7 +41,7 @@ def add_serve_command(subparsers) -> None:
     parser.add_argument("--port", type=int, default=app.DEFAULT_PORT, help="port (default %(default)s; 0 picks one)")
     parser.add_argument("--host", default="0.0.0.0",
                         help="address to listen on (default: all, so Felix on other computers can connect)")
-    parser.add_argument("--data-folder", help="data folder (default %%ProgramData%%\\MemoryServes\\data)")
+    parser.add_argument("--data-folder", help="data folder (default %%ProgramData%%\\Memory Serves 3\\data)")
     parser.add_argument("--threads", type=int, default=settings.NUM_THREADS,
                         help="worker threads (default %(default)s)")
     parser.add_argument("--no-browser", action="store_true", help="don't open the web browser")
@@ -87,7 +87,7 @@ def serve(args: argparse.Namespace) -> int:
 
 def add_reset_admin_command(subparsers) -> None:
     parser = subparsers.add_parser("reset-admin", help="set the admin user's password (creating the user if needed)")
-    parser.add_argument("--data-folder", help="data folder (default %%ProgramData%%\\MemoryServes\\data)")
+    parser.add_argument("--data-folder", help="data folder (default %%ProgramData%%\\Memory Serves 3\\data)")
     COMMANDS["reset-admin"] = reset_admin
 
 

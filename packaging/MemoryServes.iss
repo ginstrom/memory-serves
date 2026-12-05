@@ -22,8 +22,10 @@
 ; - A running Memory Serves is stopped by [Code] (PrepareToInstall, and the uninstall step), not by
 ;   Restart Manager, which can't close the tray app's hidden window: 3.0 gets a WM_CLOSE (its clean
 ;   Quit), anything that doesn't exit, and 2.1.3 (it has no quit hook), is ended with taskkill /F.
-; - Data and logs live in {commonappdata}\MemoryServes. This script never deletes them, on
+; - Data and logs live in {commonappdata}\Memory Serves 3. This script never deletes them, on
 ;   upgrade or uninstall, and never touches 2.x's data.pk / data.db / prefs, wherever they are.
+;   It must never create {commonappdata}\MemoryServes: 2.1.3 uses that folder whenever it exists,
+;   so after a rollback 2.1.3 would ignore its data in %LOCALAPPDATA%\MemoryServes.
 ;   Rolling back is "uninstall 3.0, reinstall 2.1.3".
 
 #ifndef AppVersion
@@ -72,9 +74,9 @@ Name: "firewall"; Description: "Allow Felix on other computers to connect (adds 
 [Dirs]
 ; The server runs as the signed-in user, who must be able to write the store and the log.
 ; uninsneveruninstall: the uninstaller leaves these folders and everything in them.
-Name: "{commonappdata}\MemoryServes"; Flags: uninsneveruninstall
-Name: "{commonappdata}\MemoryServes\data"; Permissions: users-modify; Flags: uninsneveruninstall
-Name: "{commonappdata}\MemoryServes\logs"; Permissions: users-modify; Flags: uninsneveruninstall
+Name: "{commonappdata}\Memory Serves 3"; Flags: uninsneveruninstall
+Name: "{commonappdata}\Memory Serves 3\data"; Permissions: users-modify; Flags: uninsneveruninstall
+Name: "{commonappdata}\Memory Serves 3\logs"; Permissions: users-modify; Flags: uninsneveruninstall
 
 [InstallDelete]
 ; 2.1.3 (py2exe) program files, each by exact name and only under {app}. The list is what a real
@@ -262,7 +264,7 @@ end;
 function SettingsBackup: String;
 begin
   { Not the temp folder: it must outlive the uninstaller if the restore fails. This folder is never uninstalled. }
-  Result := ExpandConstant('{commonappdata}\MemoryServes\settings.cfg.2x-backup');
+  Result := ExpandConstant('{commonappdata}\Memory Serves 3\settings.cfg.2x-backup');
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
