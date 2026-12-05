@@ -53,4 +53,4 @@ Set Preferences
 **Data Folder**
 
 	Data folder
-		Specify the folder in which to store the Memory Serves TMs and glossaries (the default is the local app data folder or program data folder, depending on your installation preferences).
+		Specify the folder in which to store the Memory Serves TMs and glossaries (the default is ``C:\ProgramData\MemoryServes\data``). See :doc:`installing`.

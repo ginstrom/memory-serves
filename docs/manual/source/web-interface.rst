@@ -17,7 +17,7 @@ From the **Memories** or **Glossaries** page, click **Upload Memory/Glossary**. 
 You can also upload a memory/glossary and merge it will an existing one. Go to the View
 page for the memory/glossary in question, and click **Upload and Merge**
 
-There's also a stand-alone program for importing translation memories and glossaries into Memory Serves. See :doc:`memory-importer` for details.
+Memory Serves 2.x had a stand-alone Memory Importer for large files. It is not part of version 3; see :doc:`memory-importer`.
 
 
 .. index:: browse
@@ -27,7 +27,7 @@ Browsing Memories/Glossaries
 
 From the **Memories** or **Glossaries** page, click the **Browse** link for the desired memory/glossary. This link is also on the details page for each memory/glossary.
 
-From the browse list, you can edit, delete, and view details for records.
+From the browse list, you can edit, delete, and view details for records. If you edit a record so that it becomes identical to another one in the same memory, the other record is deleted; see :ref:`editing-onto-another-record`.
 
 .. index:: search and replace
 

@@ -1,0 +1,81 @@
+.. index:: installing, upgrading, installer
+
+Installing and Upgrading
+==========================
+
+Memory Serves 3 runs on Windows. It comes as one installer, ``MemoryServes-Setup-<version>.exe``.
+
+Installing
+-------------
+
+Download ``MemoryServes-Setup-<version>.exe`` and ``SHA256SUMS.txt`` from the project's Releases page.
+
+The installer is **not code-signed**, so Windows SmartScreen may say it "protected your PC". Check the download first: in PowerShell, run ``Get-FileHash .\MemoryServes-Setup-<version>.exe`` and compare the hash with the line in ``SHA256SUMS.txt``. If they match, choose **More info** and then **Run anyway**.
+
+The installer needs administrator rights. It puts the program in ``Program Files`` and offers two options, both on by default:
+
+**Start Memory Serves when I sign in to Windows**
+	Adds a shortcut to the common Startup folder. Memory Serves then starts quietly, with its icon in the system tray, and doesn't open the browser. If two people sign in to the same computer, the second copy finds the first one running and exits.
+
+**Allow Felix on other computers to connect**
+	Adds a Windows Firewall rule named "Memory Serves": inbound, TCP port 8765, **private networks only**. Without it, only Felix on the same computer can connect. Public networks (a coffee-shop Wi-Fi, for example) stay closed.
+
+	If you start the server on another port (``memoryserves-cli serve --port <n>``), the rule doesn't match it, and you need to add your own. In an administrator Command Prompt::
+
+		netsh advfirewall firewall add rule name="Memory Serves (port n)" dir=in action=allow protocol=TCP localport=<n> profile=private
+
+The uninstaller removes the "Memory Serves" firewall rule, and the startup shortcut with the program. It **never deletes your data**.
+
+The program has two executables: ``memoryserves.exe``, the tray application that the Start menu runs, and ``memoryserves-cli.exe``, a command-line tool (``serve``, ``import-legacy``, ``reset-admin``, ``export``). Run ``memoryserves-cli.exe --help`` in the installation folder to see its options.
+
+.. index:: data folder, logs
+
+Where things are
+-------------------
+
+Your data, and the log, are kept apart from the program, so an upgrade or an uninstall never touches them:
+
+- Memories, glossaries and users: ``C:\ProgramData\MemoryServes\data\memoryserves.db``
+- Log: ``C:\ProgramData\MemoryServes\logs\memoryserves.log``
+
+You can choose another folder with the **Data folder** preference, or with ``--data-folder`` on the command line. Back up the data folder by copying ``memoryserves.db`` while Memory Serves isn't running, or use an export (:doc:`exporting`).
+
+The server also keeps compiled copies of its web page templates in ``%LOCALAPPDATA%\MemoryServes`` of the account that runs it. They can be deleted at any time; they are rebuilt when needed.
+
+.. index:: upgrade, 2.1.3, import
+
+Upgrading from Memory Serves 2.1.3
+--------------------------------------
+
+Run the new installer over 2.1.3. It replaces 2.1.3's program files and its uninstall entry, and leaves its data alone.
+
+The first time Memory Serves 3 starts and finds no ``memoryserves.db``, it **imports** the 2.x data: memories, glossaries, records, users and the log, with their passwords and preferences. It looks for the 2.x files (``data.pk`` or ``data.db``) in the data folder, then in ``C:\ProgramData\MemoryServes\data``, then in ``%LOCALAPPDATA%\MemoryServes\data``, and uses the first folder that has them. A banner on the home page says what was imported. **The 2.x files are not changed.**
+
+If the import fails, Memory Serves starts without a store, says so on every page, and keeps the reason in the log. Fix the cause (see the log), then use **Retry import** on the page.
+
+Things to know:
+
+- **Custom data folder.** With a custom ``--data-folder``, the first start still imports 2.x data from ``C:\ProgramData\MemoryServes\data`` or ``%LOCALAPPDATA%\MemoryServes\data`` if the custom folder has none.
+- **Running as a service, or as another account.** The importer looks in the ``%LOCALAPPDATA%`` of the account that runs the server. If the server runs as a Windows service, or under another user than the one who used 2.1.3, it won't find 2.x data kept in someone's ``%LOCALAPPDATA%``. Import it by hand instead, once, with the server stopped::
+
+	memoryserves-cli import-legacy "C:\path\to\the\2.x\data\folder" --db "C:\ProgramData\MemoryServes\data\memoryserves.db"
+
+- **Reverse proxy.** "Retry import" and "Import 2.x data" are allowed from the computer the server runs on, without a login, because that is where 2.x kept its data. A reverse proxy running on the same computer makes every request look as though it came from there. If you put Memory Serves behind one, **block** ``/admin/importlegacy`` in the proxy (or don't use a proxy until the import is done).
+- **Memory Importer and Clear Users.** 2.1.3's two extra programs are not in 3.0. Upload files from the web page, or use ``memoryserves-cli reset-admin`` to set the admin password. (:doc:`memory-importer`)
+- **Felix.** Felix 3.1 or later is needed to connect to Memory Serves 3 (:doc:`connecting-from-felix`). Older Felix versions get a clear "gone" message.
+
+.. index:: rollback, downgrade
+
+Going back to 2.1.3
+----------------------
+
+Uninstall Memory Serves 3 and install 2.1.3 again. 2.1.3 still finds its own data files, which Memory Serves 3 never changed. **Any edits made while 3.0 was running are not in them.** Export what you want to keep first (:doc:`exporting`).
+
+.. index:: record, edit, replace
+
+.. _editing-onto-another-record:
+
+Editing a record so that it matches another
+----------------------------------------------
+
+Memory Serves keeps one record for each source and translation pair in a memory. If you edit a record in the web interface so that its source and translation are the same as those of another record in that memory, the record you edited is kept and **the other record is deleted**. This is the same as in 2.x. It needs only the privilege to update records, not the privilege to delete them. Adding a record that already exists updates the existing one instead of creating a duplicate.

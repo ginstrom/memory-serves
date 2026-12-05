@@ -12,6 +12,7 @@ Memory Serves Manual
     :maxdepth: 2
 
     getting-started
+    installing
     web-interface
     connecting-from-felix
     search-and-replace

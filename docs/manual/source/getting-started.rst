@@ -16,7 +16,7 @@ Download
 .. image:: _static/tn_memory_serves_welcome.png
     :alt: Memory Serves welcome screen - create admin account
 
-Download `Memory Serves <http://felix-cat.com/tools/memory-serves/>`_ and install it. When you first launch Memory Serves, it'll prompt you to create an admin account. You'll need to be logged in as an administrator to delete TMs/glossaries or shut down the server.
+Download `Memory Serves <http://felix-cat.com/tools/memory-serves/>`_ and install it (see :doc:`installing`). When you first launch Memory Serves, it'll prompt you to create an admin account. You'll need to be logged in as an administrator to delete TMs/glossaries or shut down the server.
 
 Add Memories and Glossaries
 ------------------------------
