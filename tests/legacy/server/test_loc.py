@@ -33,9 +33,11 @@ class TestGetDir:
     def test_log(self):
         assert app.log_folder_for(Path(r"C:\common\MemoryServes\data")) == Path(r"C:\common\MemoryServes\logs")
 
-    def test_compiled_templates_go_to_temp(self):
-        assert "MemoryServes" in str(presentation.module_directory())
-        assert not str(presentation.module_directory()).startswith(str(presentation.TEMPLATE_DIR))
+    def test_compiled_templates_are_not_in_the_install_folder(self):
+        # Where they do go (per-user local app data) is tested in tests/test_template_cache.py.
+        folder = presentation.module_directory()
+        assert folder is None or "MemoryServes" in str(folder)
+        assert folder is None or not str(folder).startswith(str(presentation.TEMPLATE_DIR))
 
 
 class TestResolveDataFolder:

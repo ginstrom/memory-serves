@@ -13,8 +13,8 @@ markup on a page are:
 """
 
 import html
+import os
 import re
-import tempfile
 from collections.abc import Iterable, Mapping
 from html.parser import HTMLParser
 from pathlib import Path
@@ -144,17 +144,25 @@ def format_num(num) -> str:
     return f"{inum:,}"
 
 
-def module_directory() -> Path:
-    """Compiled templates go under the user's temp folder, not the install folder.
+def module_directory() -> Path | None:
+    r"""Where Mako keeps compiled template modules: ``%LOCALAPPDATA%\MemoryServes\templates-<version>``.
 
-    The folder is per version, so an upgrade never runs modules compiled from older templates.
+    Compiled modules are imported as code, so the folder must be writable only by the account
+    running the server. That's the per-user local app data folder (for a server running as SYSTEM,
+    SYSTEM's own profile), never the shared temp folder and never the install folder. The folder
+    is per version, so an upgrade never runs modules compiled from older templates. Without
+    ``%LOCALAPPDATA%`` (None) templates are compiled in memory and nothing is written.
     """
-    return Path(tempfile.gettempdir()) / "MemoryServes" / f"templates-{__version__}"
+    local = os.environ.get("LOCALAPPDATA")
+    if not local:
+        return None
+    return Path(local) / "MemoryServes" / f"templates-{__version__}"
 
 
+_module_directory = module_directory()
 _lookup = TemplateLookup(
     directories=[str(TEMPLATE_DIR)],
-    module_directory=str(module_directory()),
+    module_directory=str(_module_directory) if _module_directory else None,
     default_filters=["h"],
     imports=["from memoryserves.presentation import rich"],
     output_encoding="utf-8",
