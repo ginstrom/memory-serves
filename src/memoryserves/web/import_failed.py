@@ -15,30 +15,20 @@ Trusting loopback has two caveats:
 * DNS rebinding: a web page on another site can point its own name at 127.0.0.1 and post to
   this server from the user's browser. Such a request carries that site's name in its
   ``Host`` header, so loopback is trusted only when ``Host`` names this computer: a loopback
-  name or address, or the host Memory Serves was configured to show (``state.host``).
+  name or address, or the host Memory Serves was configured to show (``state.host``). (Every
+  request also passes the server-wide check in ``memoryserves.hosts`` first, which is wider: it
+  lets this computer's names and any IP address through.)
 """
 
 import ipaddress
 
 import cherrypy
 
+from memoryserves.hosts import LOOPBACK_NAMES, host_name
 from memoryserves.presentation import render
 from memoryserves.web import context as ctx
 
 IMPORT_PATH = "/admin/importlegacy"
-
-
-LOOPBACK_NAMES = ("localhost", "localhost.")
-
-
-def host_name(header: str) -> str:
-    """The host part of a ``Host`` header, lowercased, without port or IPv6 brackets."""
-    header = header.strip().lower()
-    if header.startswith("["):
-        return header[1:].partition("]")[0]
-    if header.count(":") == 1:
-        return header.partition(":")[0]
-    return header
 
 
 def is_local_host(name: str, configured: str) -> bool:

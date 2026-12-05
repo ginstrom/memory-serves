@@ -26,6 +26,13 @@ ${msg}
             <label for="systray">Show system tray icon (requires restart of Memory Serves)</label><br />
         </fieldset>
         <fieldset>
+            <h2>Allowed Host Names</h2>
+            <p>To protect against web pages on other sites, Memory Serves answers only to an IP address,
+            <code>localhost</code> and this computer's own names (<code id="builtin_hosts">${builtin_hosts}</code>).
+            If Felix or a browser connects with another name, such as a DNS alias, add it here (one per line).</p>
+            <textarea name="allowed_hosts" id="allowed_hosts" rows="3" cols="40">${allowed_hosts}</textarea>
+        </fieldset>
+        <fieldset>
             <h2>Data Folder</h2>
             <p>Memory Serves keeps its data in <code id="data_folder">${data_folder}</code>.
             To use another folder, start Memory Serves with <code>--data-folder</code>.</p>

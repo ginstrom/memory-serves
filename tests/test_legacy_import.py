@@ -1042,14 +1042,16 @@ def test_a_failed_swap_keeps_the_empty_store_working(tmp_path, clients, monkeypa
     assert not [p.name for p in folder.iterdir() if "import" in p.name]
 
 
-@pytest.mark.parametrize("host", ["evil.example:8765", "evil.example", "10.0.0.7:8765"])
-def test_loopback_trust_needs_a_local_host_header(tmp_path, clients, host):
-    """DNS rebinding: a page from another site, resolved to 127.0.0.1, sends its own Host name."""
+@pytest.mark.parametrize("host,status", [("evil.example:8765", 400), ("evil.example", 400), ("10.0.0.7:8765", 403)])
+def test_loopback_trust_needs_a_local_host_header(tmp_path, clients, host, status):
+    """DNS rebinding: a page from another site, resolved to 127.0.0.1, sends its own Host name.
+    A foreign name is refused by the server-wide Host check (400, ``app.HostRefused``); an IP
+    address passes that, and the import's loopback trust still refuses it (403)."""
     client = clients(write_corrupt(tmp_path / "data"))
     token = client.get("/").csrf_token()
     write_2x(client.state.data_folder)
     response = client.post("/admin/importlegacy", {"csrf_token": token}, headers={"Host": host})
-    assert response.status == 403
+    assert response.status == status
     assert client.state.store is None
 
 
@@ -1302,7 +1304,7 @@ def test_loopback_trust_refuses_an_empty_host_header(tmp_path, clients):
     token = client.get("/").csrf_token()
     write_2x(client.state.data_folder)
     response = client.post("/admin/importlegacy", {"csrf_token": token}, headers={"Host": ""})
-    assert response.status == 403
+    assert response.status == 400  # the server-wide Host check refuses an empty name first
     assert client.state.store is None
 
 

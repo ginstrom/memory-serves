@@ -24,7 +24,7 @@ from pathlib import Path
 
 import cherrypy
 
-from memoryserves import __version__, auth, legacy_import, settings
+from memoryserves import __version__, auth, hosts, legacy_import, settings
 from memoryserves.legacy_import import ImportReport, LegacyImportError
 from memoryserves.store import Store
 
@@ -297,9 +297,56 @@ def _import_failed_api_tool(state: AppState) -> None:
 
 
 def install_tools() -> None:
-    """Register ``tools.ms_import_failed`` (idempotent)."""
+    """Register ``tools.ms_import_failed`` and ``tools.ms_host_check`` (idempotent)."""
     if not hasattr(cherrypy.tools, "ms_import_failed"):
         cherrypy.tools.ms_import_failed = cherrypy.Tool("before_handler", _import_failed_api_tool, priority=10)
+    if not hasattr(cherrypy.tools, "ms_host_check"):
+        # on_start_resource: before the request body is read and before sessions and CSRF
+        cherrypy.tools.ms_host_check = cherrypy.Tool("on_start_resource", _host_check_tool, priority=1)
+
+
+# ---------------------------------------------------------------------------- Host check (DNS rebinding)
+
+HOST_REFUSED = ("Memory Serves does not answer to this host name. Use the server computer's name or IP "
+                "address, or ask an administrator to add the name under Allowed host names in Preferences.")
+_HOST_REFUSED_PAGE = (
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Memory Serves :: Unknown host name</title>'
+    "</head><body><h1>Unknown host name</h1><p>" + HOST_REFUSED + "</p></body></html>"
+)
+
+
+class HostRefused(cherrypy.HTTPError):
+    """400 for a ``Host`` that ``hosts.is_allowed`` refuses: a plain page, or JSON under ``/api``."""
+
+    def __init__(self, json_body: bool):
+        super().__init__(400, HOST_REFUSED)
+        self.json_body = json_body
+
+    def set_response(self) -> None:
+        response = cherrypy.serving.response
+        response.status = 400
+        response.headers.pop("Content-Length", None)
+        response.headers["Cache-Control"] = "no-store"
+        if self.json_body:
+            response.headers["Content-Type"] = "application/json; charset=utf-8"
+            response.body = json.dumps({"error": {"code": "bad_request", "message": HOST_REFUSED}}).encode("utf-8")
+        else:
+            response.headers["Content-Type"] = "text/html;charset=utf-8"
+            response.body = _HOST_REFUSED_PAGE.encode("utf-8")
+
+
+def _host_check_tool(state: AppState, json_body: bool = False) -> None:
+    """Tool body (``on_start_resource``): refuse a request whose ``Host`` isn't one of this server's names."""
+    header = cherrypy.serving.request.headers.get("Host")
+    if hosts.is_allowed(header, state):
+        return
+    logger.warning("Refused a request for host name %r (not an allowed host name; DNS rebinding?)", header[:100])
+    raise HostRefused(json_body)
+
+
+def host_check_config(state: AppState, json_body: bool) -> dict:
+    return {"tools.ms_host_check.on": True, "tools.ms_host_check.state": state,
+            "tools.ms_host_check.json_body": json_body}  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- applications
@@ -311,6 +358,7 @@ def web_config(state: AppState) -> dict:
 
     csrf.install_tools()
     import_failed.install_tools()
+    install_tools()
 
     def csrf_error() -> bytes:
         return error_page(
@@ -331,6 +379,7 @@ def web_config(state: AppState) -> dict:
             "tools.encode.encoding": "utf-8",
             "request.show_tracebacks": False,
             "response.headers.server": SERVER_HEADER,
+            **host_check_config(state, json_body=False),
         },
         "/media": {
             "tools.staticdir.on": True,
@@ -354,9 +403,12 @@ def mount_routes(tree: cherrypy._cptree.Tree, state: AppState) -> None:
     from memoryserves.api_v1 import ApiRoot, GoneRoot, api_config
     from memoryserves.web.main import Root
 
+    install_tools()
     tree.mount(Root(state), "/", config=web_config(state))
-    tree.mount(ApiRoot(state), "/api", config=api_config())  # JSON API v1, 410 for 2.x paths
-    tree.mount(GoneRoot(), "/jsonapi", config=api_config())
+    for root, path in ((ApiRoot(state), "/api"), (GoneRoot(), "/jsonapi")):  # JSON API v1, 410 for 2.x paths
+        config = api_config()
+        config["/"].update(host_check_config(state, json_body=True))
+        tree.mount(root, path, config=config)
 
 
 def build_tree(state: AppState, tree: cherrypy._cptree.Tree | None = None) -> cherrypy._cptree.Tree:

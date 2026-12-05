@@ -96,9 +96,11 @@ class AppClient:
     remote_addr: str = "127.0.0.1"
 
     def request(self, method: str, path: str, data=None, *, headers=None, remote_addr=None,
-                json_body: bytes | None = None, content_type: str | None = None) -> Response:
+                json_body: bytes | None = None, content_type: str | None = None,
+                protocol: str = "HTTP/1.1") -> Response:
         """``data`` is form fields (or a query string for GET); ``json_body`` is raw bytes sent
-        as ``application/json`` (the API), or as ``content_type`` when given."""
+        as ``application/json`` (the API), or as ``content_type`` when given. A header given as
+        None is not sent (``{"Host": None}`` sends no ``Host``)."""
         path, _, query = path.partition("?")
         body = b""
         if json_body is not None:
@@ -124,7 +126,7 @@ class AppClient:
             "QUERY_STRING": query,
             "SERVER_NAME": "127.0.0.1",
             "SERVER_PORT": str(self.state.port),
-            "SERVER_PROTOCOL": "HTTP/1.1",
+            "SERVER_PROTOCOL": protocol,
             "REMOTE_ADDR": remote_addr or self.remote_addr,
             "REMOTE_PORT": "50000",
             "HTTP_HOST": f"127.0.0.1:{self.state.port}",
@@ -142,7 +144,10 @@ class AppClient:
         if self.cookies:
             environ["HTTP_COOKIE"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
         for key, value in (headers or {}).items():
-            environ["HTTP_" + key.upper().replace("-", "_")] = value
+            if value is None:
+                environ.pop("HTTP_" + key.upper().replace("-", "_"), None)
+            else:
+                environ["HTTP_" + key.upper().replace("-", "_")] = value
 
         captured = {}
 

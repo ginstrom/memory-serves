@@ -61,7 +61,8 @@ Set Preferences
 	Show system tray
 		Show the system tray icon when Memory Serves is running.
 
-**Data Folder**
+**Allowed host names**
+	To protect against web pages on other sites that try to reach Memory Serves through your browser (DNS rebinding), Memory Serves answers only when it is addressed by an IP address, by ``localhost``, by this computer's name (short, like ``tmserver``, or full, like ``tmserver.example.local``), or by the host shown in its connection strings. Anything else gets a short "Unknown host name" page (Felix gets an error). If people or Felix reach the server by another name, such as a DNS alias, add that name here, one per line. The page lists the names that are always allowed.
 
-	Data folder
-		Specify the folder in which to store the Memory Serves TMs and glossaries (the default is ``C:\ProgramData\MemoryServes\data``). See :doc:`installing`.
+**Data Folder**
+	The page shows the folder Memory Serves keeps its data in. To use another folder, start Memory Serves with ``--data-folder`` (see :doc:`installing`); it can't be changed on this page.

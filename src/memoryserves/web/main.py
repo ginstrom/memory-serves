@@ -8,7 +8,7 @@ import logging
 
 import cherrypy
 
-from memoryserves import legacy_import
+from memoryserves import hosts, legacy_import
 from memoryserves import settings as prefs
 from memoryserves.presentation import render
 from memoryserves.web import context as ctx
@@ -66,6 +66,8 @@ class Root:
         context = ctx.init_context(self.state, title="Memory Serves :: Preferences")
         context["connection"] = f"{self.state.host}:{self.state.port}"
         context["data_folder"] = str(self.state.data_folder)
+        context["allowed_hosts"] = chr(10).join(self.state.store.get_setting(hosts.SETTING) or [])
+        context["builtin_hosts"] = ", ".join(sorted({*hosts.computer_names(), hosts.normalize(self.state.host)} - {""}))
         context.update(preference_values(self.state.store))
         return render("preferences.html", context)
 
@@ -74,6 +76,14 @@ class Root:
     def editprefs(self, **kwds):
         require_post()
         store = self.state.store
+        if "allowed_hosts" in kwds:  # the form always sends it; leave the setting alone otherwise
+            text = kwds["allowed_hosts"] if isinstance(kwds["allowed_hosts"], str) else ""
+            names, bad = hosts.parse_setting(text)
+            if bad:
+                ctx.feedback_error(f"Nothing was changed: {', '.join(bad)} is not a host name.")
+                raise cherrypy.HTTPRedirect("/preferences", 303)
+            if names != (store.get_setting(hosts.SETTING) or []):
+                store.set_setting(hosts.SETTING, names)
         wanted = {
             "normalize_case": bool(kwds.get("case")),
             "normalize_width": bool(kwds.get("width")),
