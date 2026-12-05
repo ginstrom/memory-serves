@@ -15,7 +15,7 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']   # release versions only: contract tags like v3.0.0-api.1 don't release
   workflow_dispatch:        # dry run: no attestation, no release
 
 permissions:

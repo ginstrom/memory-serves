@@ -20,9 +20,34 @@ def step(name: str) -> str:
     return match.group(0)
 
 
+def tag_filter() -> str:
+    """The single tag filter under ``on: push: tags:``."""
+    match = re.search(r"on:\n  push:\n    tags: \['([^']+)'\][^\n]*\n  workflow_dispatch:", WORKFLOW)
+    assert match, "on: push: tags: ['...'] then workflow_dispatch not found"
+    return match.group(1)
+
+
+def github_filter_matches(pattern: str, ref_name: str) -> bool:
+    """GitHub's filter-pattern rules (``*`` is any run of characters but ``/``, ``[0-9]`` is a
+    class, ``+`` repeats the previous character or class one or more times, other characters are
+    literal), matched against the whole tag name."""
+    regex = ""
+    for c in pattern:
+        regex += "[^/]*" if c == "*" else c if c in "[]-+" or c.isalnum() else re.escape(c)
+    return re.fullmatch(regex, ref_name) is not None
+
+
 def test_runs_on_version_tags_and_by_hand_only():
-    assert re.search(r"on:\n  push:\n    tags: \['v\*'\]\n  workflow_dispatch:", WORKFLOW)
+    assert tag_filter()
     assert "pull_request" not in WORKFLOW
+
+
+@pytest.mark.parametrize("tag, runs", [("v3.0.0", True), ("v3.10.12", True),
+                                       ("v3.0.0-api.1", False), ("v3.0", False), ("v3.0.0rc1", False),
+                                       ("version-notes", False)])
+def test_only_release_version_tags_start_a_release(tag, runs):
+    # Contract tags (v3.0.0-api.N) mark the fixtures Felix vendors; they must not start a release.
+    assert github_filter_matches(tag_filter(), tag) is runs
 
 
 def test_permissions_are_read_only_except_for_the_release_job():
