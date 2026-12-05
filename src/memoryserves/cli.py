@@ -154,6 +154,7 @@ def import_legacy(args: argparse.Namespace) -> int:
     if target.exists():
         _print_err(f"{target} already exists. Import 2.x data only into a new store.")
         return 1
+    target.parent.mkdir(parents=True, exist_ok=True)
     try:
         report = legacy_import.run(data_folder, target)
     except LegacyImportError as exc:

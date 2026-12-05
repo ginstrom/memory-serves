@@ -13,6 +13,7 @@ markup on a page are:
 """
 
 import html
+import logging
 import os
 import re
 from collections.abc import Iterable, Mapping
@@ -25,6 +26,8 @@ from mako.lookup import TemplateLookup
 from markupsafe import Markup
 
 from memoryserves import __version__
+
+logger = logging.getLogger(__name__)
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 
@@ -159,7 +162,26 @@ def module_directory() -> Path | None:
     return Path(local) / "MemoryServes" / f"templates-{__version__}"
 
 
-_module_directory = module_directory()
+def usable_module_directory() -> Path | None:
+    """``module_directory()`` if it can be created and written, else None (compiled in memory).
+
+    A read-only or odd service profile must not turn every page into a 500, so the folder is
+    probed once at start-up and a warning is logged when it can't be used."""
+    folder = module_directory()
+    if folder is None:
+        return None
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe = folder / ".write-probe"
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError as exc:
+        logger.warning("Can't write compiled templates to %s (%s); they are compiled in memory instead", folder, exc)
+        return None
+    return folder
+
+
+_module_directory = usable_module_directory()
 _lookup = TemplateLookup(
     directories=[str(TEMPLATE_DIR)],
     module_directory=str(_module_directory) if _module_directory else None,

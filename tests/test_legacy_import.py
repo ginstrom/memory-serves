@@ -952,6 +952,15 @@ def test_cli_db_option(tmp_path, opened):
     assert len(opened(target).list_users()) == 3
 
 
+def test_cli_db_option_creates_the_missing_parent_folders(tmp_path, opened):
+    from memoryserves import cli
+
+    folder = write_2x(tmp_path / "data")
+    target = tmp_path / "not" / "yet" / "there" / "new.db"
+    assert cli.main(["import-legacy", str(folder), "--db", str(target)]) == 0
+    assert len(opened(target).list_users()) == 3
+
+
 def test_cli_without_2x_data_exits_2(tmp_path, capsys):
     from memoryserves import cli
 

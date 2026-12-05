@@ -30,3 +30,24 @@ def test_without_local_app_data_templates_are_compiled_in_memory(monkeypatch):
 def test_the_template_lookup_uses_that_folder():
     expected = presentation.module_directory()
     assert presentation.lookup().module_directory == (str(expected) if expected else None)
+
+
+def test_an_unwritable_module_folder_falls_back_to_memory_with_a_warning(monkeypatch, tmp_path, caplog):
+    blocker = tmp_path / "Local"
+    blocker.write_text("a file where the folder should go")  # makedirs fails under it
+    monkeypatch.setenv("LOCALAPPDATA", str(blocker))
+    with caplog.at_level("WARNING", logger="memoryserves.presentation"):
+        assert presentation.usable_module_directory() is None
+    assert any("compiled in memory" in record.getMessage() for record in caplog.records)
+
+
+def test_a_writable_module_folder_is_used_and_left_clean(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    folder = presentation.usable_module_directory()
+    assert folder == presentation.module_directory()
+    assert folder.is_dir() and list(folder.iterdir()) == []  # the write probe is removed
+
+
+def test_the_lookup_is_built_from_the_usable_folder():
+    expected = presentation.usable_module_directory()
+    assert presentation.lookup().module_directory == (str(expected) if expected else None)
