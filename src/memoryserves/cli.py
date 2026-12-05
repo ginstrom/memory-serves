@@ -239,8 +239,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _tolerate_unencodable_output() -> None:
+    """Names with characters the console's code page lacks (a Japanese memory name on a cp1252 or
+    cp437 console) print as escapes instead of raising after the work is done."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run a subcommand; returns the exit code (C1)."""
+    _tolerate_unencodable_output()
     args = build_parser().parse_args(argv)
     return COMMANDS[args.command](args)
 

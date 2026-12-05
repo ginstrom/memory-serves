@@ -84,3 +84,23 @@ def test_export_defaults_to_the_stores_data_folder(db, tmp_path, monkeypatch):
     monkeypatch.setattr(app, "default_data_folder", lambda: db.parent)
     out = tmp_path / "d.xml"
     assert run(1, "--format", "felix", "--out", out) == 0 and out.exists()
+
+
+def test_a_file_name_the_console_cannot_show_does_not_fail_the_export(tmp_path, monkeypatch):
+    """Found running the packaged memoryserves-cli.exe: a Japanese memory name made the final
+    ``print`` raise UnicodeEncodeError on a cp1252 console, after the file was written."""
+    path = tmp_path / "data" / "memoryserves.db"
+    path.parent.mkdir()
+    store = Store.open(path)
+    try:
+        store.create_memory({"name": "日本語 TM", "memtype": "m"})
+    finally:
+        store.close()
+    folder = tmp_path / "out"
+    folder.mkdir()
+    console = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr("sys.stdout", console)
+    assert run(1, "--format", "felix", "--out", folder, "--db", path) == 0
+    console.flush()
+    assert len(list(folder.iterdir())) == 1
+    assert b"Wrote" in console.buffer.getvalue()
