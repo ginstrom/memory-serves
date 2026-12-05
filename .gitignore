@@ -12,3 +12,4 @@ packaging/Output/
 *.db
 !fixtures/**/*.db
 !legacy/**/*.db
+docs/manual/_build/
