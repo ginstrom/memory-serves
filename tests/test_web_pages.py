@@ -59,7 +59,7 @@ def test_every_page_renders_for_admin(app_client, store, admin, memory, glossary
         f"/memories/replace/{memory.id}", f"/memories/replace/{memory.id}?queryfilters=src",
         f"/records/view/{memory.id}/{record.id}", f"/records/edit/{memory.id}/{record.id}",
         f"/records/add/{memory.id}", "/globalsearch/", "/globalsearch/?tofind=src", "/globalsearch/replace/",
-        "/globalsearch/search-help/", "/media/style.css", "/media/memoryserves.js", "/favicon.ico",
+        "/globalsearch/search-help/", "/media/style.css", "/media/memoryserves.js", "/media/copytext.js", "/favicon.ico",
     ]
     for path in pages:
         response = app_client.get(path)

@@ -86,15 +86,12 @@ $(function () {
         if (!input) {
             return;
         }
-        input.select();
-        if (navigator.clipboard && window.isSecureContext) {
-            navigator.clipboard.writeText(input.value);
-        } else {
-            document.execCommand("copy");
-        }
         var $button = $(this);
-        $button.text("Copied");
-        setTimeout(function () { $button.text("Copy"); }, 1500);
+        copyText(input, window.isSecureContext ? navigator.clipboard : null, document).then(function (copied) {
+            // On failure the text stays selected, so Ctrl+C still works.
+            $button.text(copied ? "Copied" : "Press Ctrl+C");
+            setTimeout(function () { $button.text("Copy"); }, 1500);
+        });
     });
 
     // Search and replace help
