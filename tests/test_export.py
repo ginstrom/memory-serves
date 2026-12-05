@@ -394,3 +394,34 @@ def test_each_memory_in_the_zip_has_its_own_cap_and_summary(store, caplog):
     lines = export_warnings(caplog)
     assert len(lines) == 42
     assert f"22 records of memory {first.id}" in lines[20] and f"30 records of memory {second.id}" in lines[41]
+
+
+# ---------------------------------------------------------------------------- U+0000 (review finding 6)
+
+
+def test_nul_is_written_as_fffd_in_felix_xml_tmx_and_the_zip_and_logged(store, caplog):
+    """XML can't hold U+0000 even as a character reference, so it is replaced like a lone surrogate."""
+    memory = seed_memory(store, creator="cre\x00ator")
+    record = add(store, memory, "a\x00b", "t\x00", context="c\x00", created_by="x\x00", modified_by="y\x00")
+    with caplog.at_level("WARNING", logger="memoryserves.export"):
+        felix = export.felix_xml(store, memory.id)[0]
+        tmx_data = export.tmx(store, memory.id)[0]
+        archive = zipfile.ZipFile(io.BytesIO(export.all_zip(store)))
+    root = ET.fromstring(felix)  # well-formed
+    last = list(root.iter("record"))[-1]
+    assert (last.findtext("source"), last.findtext("trans"), last.findtext("context")) == ("a\ufffdb", "t\ufffd", "c\ufffd")
+    assert (last.findtext("creator"), last.findtext("modified_by")) == ("x\ufffd", "y\ufffd")
+    assert root.findtext("head/creator") == "cre\ufffdator"
+    assert b"\x00" not in felix and b"&#0;" not in felix
+    tmx_root = ET.fromstring(tmx_data)
+    assert validator.validate_data(tmx_data)
+    assert [seg.text for seg in tmx_root.iter("seg")][-2:] == ["a\ufffdb", "t\ufffd"]
+    assert b"\x00" not in tmx_data
+    (name,) = archive.namelist()
+    assert archive.read(name) == felix
+    lines = [r.getMessage() for r in caplog.records if r.name == "memoryserves.export"]
+    assert any(f"memory {memory.id}, record {record.id}" in line and "U+0000" in line for line in lines)
+
+
+def test_clean_replaces_nul():
+    assert export.clean("a\x00b") == "a\ufffdb"

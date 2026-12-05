@@ -7,8 +7,9 @@ Text the store keeps but XML can't carry (the policy, see ``clean``):
 
 - A surrogate pair held as two code points (2.x on a narrow Python build stored astral characters
   that way) is joined into the character.
-- A lone surrogate, U+FFFE and U+FFFF become U+FFFD, and a warning naming the memory and record
-  goes to the server log. 2.x wrote a lone surrogate as invalid UTF-8; every XML parser refuses that.
+- U+0000, a lone surrogate, U+FFFE and U+FFFF become U+FFFD, and a warning naming the memory and
+  record goes to the server log. 2.x wrote a lone surrogate as invalid UTF-8; every XML parser refuses
+  that. XML can't carry U+0000 at all, not even as a character reference.
 
 Control characters are written as Felix's own writer does (data_converter.cpp ``init_char_conversion``):
 literal ``&#N;`` text, which Felix doesn't decode when it loads. Felix does that for 1-31 and 127; here
@@ -35,7 +36,7 @@ FORMATS = ("felix", "tmx")
 ALL_ZIP_NAME = "memory-serves-export.zip"
 PAGE_SIZE = 1000  # records read from the store at a time
 _CONTROL_CHARS = [*range(1, 10), 11, 12, *range(14, 32), 127]  # Felix writes 1-31 and 127 as &#N;; LF, CR stay
-_NON_CHAR = re.compile("[\ufffe\uffff]")
+_NON_CHAR = re.compile("[\x00\ufffe\uffff]")  # U+0000 too: XML can't hold it, not even as &#0;
 _RESERVED_NAME = re.compile(  # Microsoft: CON PRN AUX NUL, COM0-9 and LPT0-9 (also with superscript digits), CONIN$ CONOUT$
     r"(CON|PRN|AUX|NUL|(COM|LPT)[0-9\u00b9\u00b2\u00b3]|CONIN\$|CONOUT\$)", re.IGNORECASE)
 logger = logging.getLogger(__name__)
@@ -54,7 +55,9 @@ class LanguagesRequired(Exception):
 def _scrub(text: str) -> tuple[str, int]:
     """``text`` with surrogate pairs joined, and the number of characters replaced by U+FFFD."""
     if text.isascii():
-        return text, 0
+        if "\x00" not in text:
+            return text, 0
+        return text.replace("\x00", "\ufffd"), text.count("\x00")
     text = _PAIR.sub(lambda m: m.group().encode("utf-16", "surrogatepass").decode("utf-16"), text)
     text, lone = _SURROGATE.subn("\ufffd", text)
     text, other = _NON_CHAR.subn("\ufffd", text)
@@ -62,15 +65,15 @@ def _scrub(text: str) -> tuple[str, int]:
 
 
 def clean(text: str) -> str:
-    """``text`` that XML can hold: pairs joined into one character; a lone surrogate, U+FFFE and U+FFFF
-    replaced by U+FFFD."""
+    """``text`` that XML can hold: pairs joined into one character; U+0000, a lone surrogate, U+FFFE and
+    U+FFFF replaced by U+FFFD."""
     return _scrub(text)[0]
 
 
 def _clean_logged(text: str, where: str) -> str:
     text, replaced = _scrub(text)
     if replaced:
-        logger.warning("Export replaced %d character(s) XML cannot hold (lone surrogates, U+FFFE or U+FFFF) "
+        logger.warning("Export replaced %d character(s) XML cannot hold (U+0000, lone surrogates, U+FFFE or U+FFFF) "
                        "with U+FFFD in %s", replaced, where)  # fmt: skip
     return text
 
@@ -98,7 +101,7 @@ class _RecordCleaner:
         self.affected[record.memory_id] = self.affected.get(record.memory_id, 0) + 1
         if self.logged < MAX_LOGGED_RECORDS:
             self.logged += 1
-            logger.warning("Export replaced characters XML cannot hold (lone surrogates, U+FFFE or U+FFFF) with "
+            logger.warning("Export replaced characters XML cannot hold (U+0000, lone surrogates, U+FFFE or U+FFFF) with "
                            "U+FFFD in memory %d, record %d: %s", record.memory_id, record.id, ", ".join(fields))
         return replace(record, **values)
 
