@@ -73,7 +73,7 @@ Things to know:
 Going back to 2.1.3
 ----------------------
 
-Uninstall Memory Serves 3 and install 2.1.3 again. Uninstalling 3.0 also removes the 2.1.3 program files it replaced and, in ``%LOCALAPPDATA%\MemoryServes``, 2.1.3's ``media`` and ``modules`` folders, its licence files (``MITLicense.txt``, ``MITLicenseJ.txt``) and ``msversion.txt``; installing 2.1.3 again puts them back. 2.1.3's ``settings.cfg`` is kept, for the Windows account that runs the uninstaller (another account's copy is removed). 2.1.3 still finds its own data files, which Memory Serves 3 never changed. **Any edits made while 3.0 was running are not in them.** Export what you want to keep first (:doc:`exporting`).
+Uninstall Memory Serves 3 and install 2.1.3 again. Uninstalling 3.0 also removes the 2.1.3 program files it replaced and, in ``%LOCALAPPDATA%\MemoryServes``, 2.1.3's ``media`` and ``modules`` folders, its licence files (``MITLicense.txt``, ``MITLicenseJ.txt``) and ``msversion.txt``; installing 2.1.3 again puts them back. 2.1.3's ``settings.cfg`` is kept, for the Windows account that runs the uninstaller (another account's copy is removed). Installing 2.1.3 again then replaces ``settings.cfg`` with its default, so before you reinstall 2.1.3, copy ``%LOCALAPPDATA%\MemoryServes\settings.cfg`` somewhere safe, and copy it back afterwards. 2.1.3 still finds its own data files, which Memory Serves 3 never changed. **Any edits made while 3.0 was running are not in them.** Export what you want to keep first (:doc:`exporting`).
 
 .. index:: record, edit, replace
 
