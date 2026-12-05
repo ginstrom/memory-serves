@@ -79,66 +79,68 @@ Name: "{commonappdata}\MemoryServes\logs"; Permissions: users-modify; Flags: uni
 [InstallDelete]
 ; 2.1.3 (py2exe) program files, each by exact name and only under {app}. The list is what a real
 ; 2.1.3 install put there (step 13 VM inventory), minus unins000.*, which 3.0 reuses. No wildcards, so
-; nothing of 3.0's or the user's can match. PrepareToInstall has already stopped the running program,
+; nothing of 3.0's or the user's can match. They run only over a 2.x install (Legacy2x: python27.dll
+; or library.zip was in {app}), so a fresh install into a folder with its own media\ or templates folder
+; deletes nothing. PrepareToInstall has already stopped the running program,
 ; so none of these is locked. 2.1.3's settings and data are in %LOCALAPPDATA% and are not touched.
-Type: files; Name: "{app}\API-MS-Win-Core-LocalRegistry-L1-1-0.dll"
-Type: files; Name: "{app}\ClearUsers.exe"
-Type: files; Name: "{app}\MemoryImporter.exe"
-Type: files; Name: "{app}\MemoryServes.exe.log"
-Type: files; Name: "{app}\MITLicense.txt"
-Type: files; Name: "{app}\MITLicenseJ.txt"
-Type: files; Name: "{app}\MPR.dll"
-Type: files; Name: "{app}\MSVCP90.dll"
-Type: files; Name: "{app}\MSVCR90.DLL"
-Type: files; Name: "{app}\gdiplus.dll"
-Type: files; Name: "{app}\library.zip"
-Type: files; Name: "{app}\python27.dll"
-Type: files; Name: "{app}\pywintypes27.dll"
-Type: files; Name: "{app}\sqlite3.dll"
-Type: files; Name: "{app}\w9xpopen.exe"
-Type: files; Name: "{app}\wxbase30u_net_vc90.dll"
-Type: files; Name: "{app}\wxbase30u_vc90.dll"
-Type: files; Name: "{app}\wxmsw30u_adv_vc90.dll"
-Type: files; Name: "{app}\wxmsw30u_core_vc90.dll"
-Type: files; Name: "{app}\wxmsw30u_html_vc90.dll"
-Type: files; Name: "{app}\_ctypes.pyd"
-Type: files; Name: "{app}\_hashlib.pyd"
-Type: files; Name: "{app}\_socket.pyd"
-Type: files; Name: "{app}\_sqlite3.pyd"
-Type: files; Name: "{app}\_ssl.pyd"
-Type: files; Name: "{app}\_win32sysloader.pyd"
-Type: files; Name: "{app}\bz2.pyd"
-Type: files; Name: "{app}\edist.pyd"
-Type: files; Name: "{app}\lxml.etree.pyd"
-Type: files; Name: "{app}\lxml.objectify.pyd"
-Type: files; Name: "{app}\markupsafe._speedups.pyd"
-Type: files; Name: "{app}\normalizer.pyd"
-Type: files; Name: "{app}\perfmon.pyd"
-Type: files; Name: "{app}\pyexpat.pyd"
-Type: files; Name: "{app}\select.pyd"
-Type: files; Name: "{app}\servicemanager.pyd"
-Type: files; Name: "{app}\simplejson._speedups.pyd"
-Type: files; Name: "{app}\sqlalchemy.cprocessors.pyd"
-Type: files; Name: "{app}\sqlalchemy.cresultproxy.pyd"
-Type: files; Name: "{app}\unicodedata.pyd"
-Type: files; Name: "{app}\win32api.pyd"
-Type: files; Name: "{app}\win32event.pyd"
-Type: files; Name: "{app}\win32evtlog.pyd"
-Type: files; Name: "{app}\win32gui.pyd"
-Type: files; Name: "{app}\win32pipe.pyd"
-Type: files; Name: "{app}\win32service.pyd"
-Type: files; Name: "{app}\win32wnet.pyd"
-Type: files; Name: "{app}\wx._controls_.pyd"
-Type: files; Name: "{app}\wx._core_.pyd"
-Type: files; Name: "{app}\wx._gdi_.pyd"
-Type: files; Name: "{app}\wx._misc_.pyd"
-Type: files; Name: "{app}\wx._windows_.pyd"
+Type: files; Name: "{app}\API-MS-Win-Core-LocalRegistry-L1-1-0.dll"; Check: Legacy2x
+Type: files; Name: "{app}\ClearUsers.exe"; Check: Legacy2x
+Type: files; Name: "{app}\MemoryImporter.exe"; Check: Legacy2x
+Type: files; Name: "{app}\MemoryServes.exe.log"; Check: Legacy2x
+Type: files; Name: "{app}\MITLicense.txt"; Check: Legacy2x
+Type: files; Name: "{app}\MITLicenseJ.txt"; Check: Legacy2x
+Type: files; Name: "{app}\MPR.dll"; Check: Legacy2x
+Type: files; Name: "{app}\MSVCP90.dll"; Check: Legacy2x
+Type: files; Name: "{app}\MSVCR90.DLL"; Check: Legacy2x
+Type: files; Name: "{app}\gdiplus.dll"; Check: Legacy2x
+Type: files; Name: "{app}\library.zip"; Check: Legacy2x
+Type: files; Name: "{app}\python27.dll"; Check: Legacy2x
+Type: files; Name: "{app}\pywintypes27.dll"; Check: Legacy2x
+Type: files; Name: "{app}\sqlite3.dll"; Check: Legacy2x
+Type: files; Name: "{app}\w9xpopen.exe"; Check: Legacy2x
+Type: files; Name: "{app}\wxbase30u_net_vc90.dll"; Check: Legacy2x
+Type: files; Name: "{app}\wxbase30u_vc90.dll"; Check: Legacy2x
+Type: files; Name: "{app}\wxmsw30u_adv_vc90.dll"; Check: Legacy2x
+Type: files; Name: "{app}\wxmsw30u_core_vc90.dll"; Check: Legacy2x
+Type: files; Name: "{app}\wxmsw30u_html_vc90.dll"; Check: Legacy2x
+Type: files; Name: "{app}\_ctypes.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\_hashlib.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\_socket.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\_sqlite3.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\_ssl.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\_win32sysloader.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\bz2.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\edist.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\lxml.etree.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\lxml.objectify.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\markupsafe._speedups.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\normalizer.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\perfmon.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\pyexpat.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\select.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\servicemanager.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\simplejson._speedups.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\sqlalchemy.cprocessors.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\sqlalchemy.cresultproxy.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\unicodedata.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\win32api.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\win32event.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\win32evtlog.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\win32gui.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\win32pipe.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\win32service.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\win32wnet.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\wx._controls_.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\wx._core_.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\wx._gdi_.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\wx._misc_.pyd"; Check: Legacy2x
+Type: files; Name: "{app}\wx._windows_.pyd"; Check: Legacy2x
 ; 2.1.3's copies of the web files (3.0 serves them from inside the program folder), and the
 ; shortcuts of its two extra programs (replaced by "memoryserves-cli reset-admin", "import-legacy", "export").
-Type: filesandordirs; Name: "{app}\media"
-Type: filesandordirs; Name: "{app}\templates"
-Type: files; Name: "{group}\Clear Users.lnk"
-Type: files; Name: "{group}\Memory Importer.lnk"
+Type: filesandordirs; Name: "{app}\media"; Check: Legacy2x
+Type: filesandordirs; Name: "{app}\templates"; Check: Legacy2x
+Type: files; Name: "{group}\Clear Users.lnk"; Check: Legacy2x
+Type: files; Name: "{group}\Memory Importer.lnk"; Check: Legacy2x
 
 [Files]
 Source: "..\dist\MemoryServes\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -232,16 +234,26 @@ begin
   Result := WaitForExit(ServerExe, 10) and WaitForExit(CliExe, 10);
 end;
 
+var
+  Is2xInstall: Boolean;
+
+{ [InstallDelete] entries use this: True only when the folder holds a 2.1.3 (py2exe) install. }
+function Legacy2x: Boolean;
+begin
+  Result := Is2xInstall;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+  Is2xInstall := FileExists(ExpandConstant('{app}\python27.dll')) or FileExists(ExpandConstant('{app}\library.zip'));
   if not StopMemoryServes then
     Result := 'Setup could not stop Memory Serves. Quit it from its tray icon, or end memoryserves.exe in Task Manager, and run Setup again.';
 end;
 
 { The uninstall log is shared with 2.1.3 (see the top of this file), so the uninstaller deletes
   2.1.3's settings.cfg. Copy it aside before and put it back after. It is in the %LOCALAPPDATA% of the
-  account that installed 2.1.3 (the same one that normally runs this uninstaller). }
+  account that installed 2.1.3; only the account running the uninstaller is covered. }
 function LegacySettings: String;
 begin
   Result := ExpandConstant('{localappdata}\MemoryServes\settings.cfg');
@@ -249,7 +261,8 @@ end;
 
 function SettingsBackup: String;
 begin
-  Result := ExpandConstant('{tmp}\MemoryServes-settings.cfg.bak');
+  { Not {tmp}: it must outlive the uninstaller if the restore fails. The folder is never uninstalled. }
+  Result := ExpandConstant('{commonappdata}\MemoryServes\settings.cfg.2x-backup');
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -259,15 +272,22 @@ begin
     if not StopMemoryServes then
       SuppressibleMsgBox('Memory Serves is still running, so some of its files may be left behind. Quit it and uninstall again.', mbError, MB_OK, IDOK);
     if FileExists(LegacySettings) then
-      CopyFile(LegacySettings, SettingsBackup, False);
+    begin
+      ForceDirectories(ExtractFileDir(SettingsBackup));
+      if not CopyFile(LegacySettings, SettingsBackup, False) then
+        SuppressibleMsgBox('Setup could not back up ' + LegacySettings + ' before uninstalling, so Memory Serves 2.1.3 may lose its settings.', mbError, MB_OK, IDOK);
+    end;
   end
   else if CurUninstallStep = usPostUninstall then
   begin
     if FileExists(SettingsBackup) then
     begin
       ForceDirectories(ExtractFileDir(LegacySettings));
-      CopyFile(SettingsBackup, LegacySettings, False);
-      DeleteFile(SettingsBackup);
+      { The backup is deleted only after a good restore. }
+      if CopyFile(SettingsBackup, LegacySettings, False) then
+        DeleteFile(SettingsBackup)
+      else
+        SuppressibleMsgBox('Setup could not put back ' + LegacySettings + '. Your saved copy is ' + SettingsBackup + '. Copy it back by hand.', mbError, MB_OK, IDOK);
     end;
   end;
 end;

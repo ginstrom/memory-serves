@@ -202,5 +202,35 @@ def test_the_manual_says_the_firewall_rule_is_private_only_and_what_to_do_on_a_p
     manual = (Path(__file__).resolve().parent.parent / "docs" / "manual" / "source" / "installing.rst").read_text(
         encoding="utf-8")
     assert "**Private networks only**" in manual
-    assert "Public network" in manual and "set the network to Private" in manual
+    assert "Public nor Domain" in manual and "set the network to Private" in manual
+    assert "every** running copy" in manual and "licence files" in manual and "for the Windows account that runs the uninstaller" in manual
     assert "Windows Firewall prompt" in manual
+
+
+def test_every_install_delete_entry_runs_only_over_a_2_x_install():
+    # A fresh install into a folder that happens to have its own media\ or templates\ must not
+    # delete them: the entries run only when python27.dll or library.zip was there.
+    entries = sections()["InstallDelete"]
+    assert entries and all("Check: Legacy2x" in entry for entry in entries)
+    text = code()
+    assert "function Legacy2x: Boolean" in text
+    detect = text.split("function PrepareToInstall(")[1].split("\nend;")[0]
+    assert "python27.dll" in detect and "library.zip" in detect and "Is2xInstall :=" in detect
+
+
+def test_the_settings_backup_survives_the_uninstaller_and_is_removed_only_after_a_good_restore():
+    text = code()
+    step = text.split("procedure CurUninstallStepChanged(")[1]
+    backup = text.split("function SettingsBackup: String;")[1].split("end;")[0]
+    assert r"{commonappdata}\MemoryServes\settings.cfg.2x-backup" in backup  # not {tmp}
+    save, restore = step.split("usPostUninstall")
+    assert "CopyFile(LegacySettings, SettingsBackup" in save
+    assert "CopyFile(SettingsBackup, LegacySettings" in restore
+    # both copies are checked, the backup is deleted only inside the success branch, and a failure
+    # names the backup file
+    assert "if not CopyFile(LegacySettings, SettingsBackup" in save
+    assert "if CopyFile(SettingsBackup, LegacySettings" in restore
+    success, failure = restore.split("else", 1)
+    assert "DeleteFile(SettingsBackup)" in success and "DeleteFile" not in failure
+    assert "SuppressibleMsgBox" in failure and "SettingsBackup" in failure
+    assert text.index("CopyFile(LegacySettings") < text.index("CopyFile(SettingsBackup")

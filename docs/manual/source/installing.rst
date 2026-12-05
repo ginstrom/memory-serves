@@ -20,13 +20,13 @@ The installer needs administrator rights. It puts the program in ``Program Files
 **Allow Felix on other computers to connect**
 	Adds a Windows Firewall rule named "Memory Serves": inbound, TCP port 8765, **Private networks only**. Without it, only Felix on the same computer can connect.
 
-	The rule does not cover Public networks, and Windows marks a network as Public until you say otherwise. If the computer is on a Public network, other computers can't connect until you either set the network to Private (Windows Settings, Network & internet, the network's properties) or allow Memory Serves when the Windows Firewall prompt appears the first time it runs. Allowing it at the prompt opens the program on Public networks too, so do that only on a network you trust.
+	The rule covers neither Public nor Domain networks, and Windows marks a network as Public until you say otherwise. If the computer is on a Public or Domain network, other computers can't connect until you either set the network to Private (Windows Settings, Network & internet, the network's properties) or allow Memory Serves when the Windows Firewall prompt appears the first time it runs. Allowing it at the prompt opens the program on Public networks too, so do that only on a network you trust.
 
 	If you start the server on another port (``memoryserves-cli serve --port <n>``), the rule doesn't match it, and you need to add your own. In an administrator Command Prompt::
 
 		netsh advfirewall firewall add rule name="Memory Serves (port n)" dir=in action=allow protocol=TCP localport=<n> profile=private
 
-If Memory Serves is running, the installer and the uninstaller quit it first: Memory Serves 3 is asked to quit the way its tray icon's **Quit** does, and anything that does not exit is ended. A running 2.1.3 can't be asked, so it is ended too. Save what you are doing in the web pages first.
+If Memory Serves is running, the installer and the uninstaller close **every** running copy first, for all signed-in users: Memory Serves 3 is asked to quit the way its tray icon's **Quit** does, and anything that does not exit is ended. A running 2.1.3 can't be asked, so it is ended too. Save your work in the web pages first.
 
 The uninstaller removes the "Memory Serves" firewall rule, and the startup shortcut with the program. It **never deletes your data**.
 
@@ -73,7 +73,7 @@ Things to know:
 Going back to 2.1.3
 ----------------------
 
-Uninstall Memory Serves 3 and install 2.1.3 again. Uninstalling 3.0 also removes the 2.1.3 program files it replaced (and 2.1.3's ``media`` and ``modules`` folders in ``%LOCALAPPDATA%\MemoryServes``); installing 2.1.3 again puts them back. 2.1.3's ``settings.cfg`` is kept. 2.1.3 still finds its own data files, which Memory Serves 3 never changed. **Any edits made while 3.0 was running are not in them.** Export what you want to keep first (:doc:`exporting`).
+Uninstall Memory Serves 3 and install 2.1.3 again. Uninstalling 3.0 also removes the 2.1.3 program files it replaced and, in ``%LOCALAPPDATA%\MemoryServes``, 2.1.3's ``media`` and ``modules`` folders, its licence files (``MITLicense.txt``, ``MITLicenseJ.txt``) and ``msversion.txt``; installing 2.1.3 again puts them back. 2.1.3's ``settings.cfg`` is kept, for the Windows account that runs the uninstaller (another account's copy is removed). 2.1.3 still finds its own data files, which Memory Serves 3 never changed. **Any edits made while 3.0 was running are not in them.** Export what you want to keep first (:doc:`exporting`).
 
 .. index:: record, edit, replace
 
