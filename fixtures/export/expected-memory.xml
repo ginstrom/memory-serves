@@ -22,6 +22,8 @@
         <reliability>7</reliability>
         <validated>true</validated>
         <ref_count>3</ref_count>
+        <creator>ann</creator>
+        <modified_by>bob</modified_by>
     </record>
     <record>
         <id>2</id>
@@ -33,6 +35,8 @@
         <reliability>0</reliability>
         <validated>false</validated>
         <ref_count>0</ref_count>
+        <creator>ann</creator>
+        <modified_by>ann</modified_by>
     </record>
 </records>
 </memory>

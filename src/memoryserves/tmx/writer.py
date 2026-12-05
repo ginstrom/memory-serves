@@ -12,12 +12,20 @@ def tmx_time(when) -> str:
     return (when or utc_now()).strftime("%Y%m%dT%H%M%SZ")
 
 
-def tmx_text(text: str) -> str:
-    """2.x TMX ``replace``: tags stripped; control characters as ``&#N;`` text."""
-    text = strip_tags(text or "")
-    for code in [*range(1, 9), *range(10, 32)]:
+_CONTROLS = [*range(1, 9), 11, 12, *range(14, 32), 127]
+
+
+def control_text(text: str) -> str:
+    """Control characters XML can't hold (all but TAB, LF and CR) as ``&#N;`` text."""
+    for code in _CONTROLS:
         text = text.replace(chr(code), f"&#{code};")
     return text
+
+
+def tmx_text(text: str) -> str:
+    """Tags stripped (2.x); control characters except TAB, LF and CR as ``&#N;`` text, as Felix's own
+    writer does (those three are legal in XML and stay real)."""
+    return control_text(strip_tags(text or ""))
 
 
 def create_tmx(records: Iterable[Record], *, source_language: str, target_language: str) -> bytes:
@@ -30,9 +38,9 @@ def create_tmx(records: Iterable[Record], *, source_language: str, target_langua
     body = ET.SubElement(root, "body")
     for record in sorted(records, key=lambda r: r.id):
         tu = ET.SubElement(body, "tu", {
-            "tuid": str(record.id), "creationid": record.created_by, "srclang": source_language,
+            "tuid": str(record.id), "creationid": control_text(record.created_by), "srclang": source_language,
             "usagecount": str(record.ref_count), "creationdate": tmx_time(record.date_created),
-            "changedate": tmx_time(record.last_modified), "changeid": record.modified_by,
+            "changedate": tmx_time(record.last_modified), "changeid": control_text(record.modified_by),
         })  # fmt: skip
         for lang, text in ((source_language, record.source), (target_language, record.trans)):
             tuv = ET.SubElement(tu, "tuv", {XML_LANG: lang})

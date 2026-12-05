@@ -40,7 +40,7 @@ class TestCreateTmx:
         assert '<tu tuid="1" creationid="Ryan" srclang="JP" usagecount="5" ' in self.doc, self.doc
 
     def test_entities_doc(self):
-        assert "&amp;#10;</seg>" in self.doc, self.doc  # newline becomes &#10; text (escaped once more by XML); tab stays
+        assert "ccc\t\n</seg>" in self.doc, self.doc  # TAB and LF stay real (2.x wrote &#10;)
 
     def test_num_tus(self):
         assert len(self.mem.find("body").findall("tu")) == 3

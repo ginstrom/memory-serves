@@ -7,13 +7,16 @@ Text the store keeps but XML can't carry (the policy, see ``clean``):
 
 - A surrogate pair held as two code points (2.x on a narrow Python build stored astral characters
   that way) is joined into the character.
-- A lone surrogate becomes U+FFFD. 2.x wrote it as invalid UTF-8; Felix's XML reader and every
-  XML parser refuse that, so the file would not load at all.
+- A lone surrogate, U+FFFE and U+FFFF become U+FFFD, and a warning naming the memory and record
+  goes to the server log. 2.x wrote a lone surrogate as invalid UTF-8; every XML parser refuses that.
 
-Control characters 1-9 are written as ``&#N;`` text, as 2.x did.
+Control characters are written as Felix's own writer does (data_converter.cpp ``init_char_conversion``):
+literal ``&#N;`` text, which Felix doesn't decode when it loads. Felix does that for 1-31 and 127; here
+LF and CR stay real characters (legal XML, and 2.x wrote them as they were), and TMX keeps TAB real too.
 """
 
 import io
+import logging
 import re
 import zipfile
 from collections.abc import Iterable, Iterator
@@ -31,7 +34,10 @@ from memoryserves.web.language import get_code
 FORMATS = ("felix", "tmx")
 ALL_ZIP_NAME = "memory-serves-export.zip"
 PAGE_SIZE = 1000  # records read from the store at a time
-_CONTROL_CHARS = range(1, 10)  # 2.x cherrybase.replacer
+_CONTROL_CHARS = [*range(1, 10), 11, 12, *range(14, 32), 127]  # Felix writes 1-31 and 127 as &#N;; LF, CR stay
+_NON_CHAR = re.compile("[\ufffe\uffff]")
+_RESERVED_NAME = re.compile(r"(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])", re.IGNORECASE)
+logger = logging.getLogger(__name__)
 _SURROGATE = re.compile("[\ud800-\udfff]")
 _PAIR = re.compile("[\ud800-\udbff][\udc00-\udfff]")
 _UNSAFE_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
@@ -44,24 +50,48 @@ class LanguagesRequired(Exception):
 # ---------------------------------------------------------------------------- text
 
 
-def clean(text: str) -> str:
-    """``text`` without surrogates: pairs joined into one character, a lone one replaced by U+FFFD."""
-    if text.isascii() or not _SURROGATE.search(text):
-        return text
+def _scrub(text: str) -> tuple[str, int]:
+    """``text`` with surrogate pairs joined, and the number of characters replaced by U+FFFD."""
+    if text.isascii():
+        return text, 0
     text = _PAIR.sub(lambda m: m.group().encode("utf-16", "surrogatepass").decode("utf-16"), text)
-    return _SURROGATE.sub("\ufffd", text)
+    text, lone = _SURROGATE.subn("\ufffd", text)
+    text, other = _NON_CHAR.subn("\ufffd", text)
+    return text, lone + other
+
+
+def clean(text: str) -> str:
+    """``text`` that XML can hold: pairs joined into one character; a lone surrogate, U+FFFE and U+FFFF
+    replaced by U+FFFD."""
+    return _scrub(text)[0]
+
+
+def _clean_logged(text: str, where: str) -> str:
+    text, replaced = _scrub(text)
+    if replaced:
+        logger.warning("Export replaced %d character(s) XML cannot hold (lone surrogates, U+FFFE or U+FFFF) "
+                       "with U+FFFD in %s", replaced, where)  # fmt: skip
+    return text
 
 
 def _clean_record(record: Record) -> Record:
-    return replace(
-        record, source=clean(record.source), trans=clean(record.trans), context=clean(record.context),
-        created_by=clean(record.created_by), modified_by=clean(record.modified_by),
-    )  # fmt: skip
+    values = {}
+    fields = []
+    for name in ("source", "trans", "context", "created_by", "modified_by"):
+        values[name], replaced = _scrub(getattr(record, name))
+        if replaced:
+            fields.append(name)
+    if fields:
+        logger.warning("Export replaced characters XML cannot hold (lone surrogates, U+FFFE or U+FFFF) with "
+                       "U+FFFD in memory %d, record %d: %s", record.memory_id, record.id, ", ".join(fields))
+    return replace(record, **values)
 
 
-def _file_name(name: str) -> str:
-    """A name that is one plain file name in any archive or folder."""
-    name = _UNSAFE_NAME.sub("_", clean(name)).lstrip(".") or "_"
+def _file_name(name: str, memory_id: int) -> str:
+    """A name that is one plain file name in any archive or folder, and not a reserved Windows name."""
+    name = _UNSAFE_NAME.sub("_", _clean_logged(name, f"the file name of memory {memory_id}")).lstrip(".") or "_"
+    if _RESERVED_NAME.fullmatch(name.partition(".")[0]):
+        name = "_" + name
     return name
 
 
@@ -75,6 +105,11 @@ def replacer(text: str) -> str:
 def cdata(text: str) -> str:
     """``text`` as one or more CDATA sections (a ``]]>`` inside is split)."""
     return "<![CDATA[" + replacer(text or "").replace("]]>", "]]]]><![CDATA[>") + "]]>"
+
+
+def _text_node(text: str) -> str:
+    """``text`` for a plain element: control characters as ``&#N;`` text (like CDATA), then escaped."""
+    return _esc(replacer(text))
 
 
 def _esc(text) -> str:
@@ -121,11 +156,14 @@ def _record_xml(record: Record) -> str:
         f"        <reliability>{record.reliability}</reliability>\n",
         f"        <validated>{'true' if record.validated else 'false'}</validated>\n",
         f"        <ref_count>{record.ref_count}</ref_count>\n",
+        *(f"        <{tag}>{_text_node(value)}</{tag}>\n"  # Felix writes both as plain text, and only when set
+          for tag, value in (("creator", record.created_by), ("modified_by", record.modified_by)) if value),
         "    </record>\n",
     ])  # fmt: skip
 
 
-def felix_xml_bytes(records: Iterable[Record], *, is_memory: bool, creator: str, created_on: datetime | None) -> bytes:
+def felix_xml_bytes(records: Iterable[Record], *, is_memory: bool, creator: str, created_on: datetime | None,
+                    where: str = "the file head") -> bytes:  # fmt: skip
     """A Felix memory (``is_memory``) or glossary file holding ``records`` in the order given."""
     body = []
     count = 0
@@ -138,7 +176,7 @@ def felix_xml_bytes(records: Iterable[Record], *, is_memory: bool, creator: str,
         f"<!-- Created by MemoryServes v {__version__} -->\n",
         "<memory>\n",
         "<head>\n",
-        f"<creator>{_esc(clean(creator))}</creator>\n",
+        f"<creator>{_text_node(_clean_logged(creator, where))}</creator>\n",
         f"<created_on>{to_date(created_on)}</created_on>\n",
         "<creation_tool>MemoryServes</creation_tool>\n",
         f"<creation_tool_version>{__version__}</creation_tool_version>\n",
@@ -176,8 +214,8 @@ def felix_xml(store: Store, memory_id: int) -> tuple[bytes, str]:
     memory = _memory(store, memory_id)
     is_memory = memory.memtype == "m"
     data = felix_xml_bytes(iter_records(store, memory.id), is_memory=is_memory, creator=memory.creator,
-                           created_on=memory.created_on)  # fmt: skip
-    return data, _file_name(make_xml_filename(memory.name, is_memory))
+                           created_on=memory.created_on, where=f"the creator of memory {memory.id}")  # fmt: skip
+    return data, _file_name(make_xml_filename(memory.name, is_memory), memory.id)
 
 
 def tmx(store: Store, memory_id: int, src_code: str | None = None, trans_code: str | None = None) -> tuple[bytes, str]:
@@ -192,7 +230,7 @@ def tmx(store: Store, memory_id: int, src_code: str | None = None, trans_code: s
     if not source or not target:
         raise LanguagesRequired("Choose the source and target languages for the TMX file.")
     data = tmx_bytes(iter_records(store, memory.id), source_language=source, target_language=target)
-    return data, _file_name(make_tmx_filename(memory.name))
+    return data, _file_name(make_tmx_filename(memory.name), memory.id)
 
 
 def all_zip(store: Store) -> bytes:

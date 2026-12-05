@@ -74,7 +74,9 @@ def test_felix_xml_round_trips_through_the_felix_reader(store):
 
 def test_felix_xml_equals_what_2x_rendered_for_the_same_data(store):
     """``fixtures/export/expected-memory.xml`` is 2.1.3's ``memory.xml`` template (Mako) rendered on
-    this data. The one deliberate difference is the escaped creator (2.x wrote it raw)."""
+    this data. Deliberate differences: the escaped creator (2.x wrote it raw), and the per-record
+    ``<creator>``/``<modified_by>`` after ``<ref_count>`` (Felix's own writer has them; the 2.x template
+    didn't), which are added to the expected file by hand."""
     data, _ = export.felix_xml(store, seed_memory(store).id)
     expected = EXPECTED.read_bytes().replace(b"{version}", __version__.encode())
     assert data == expected
@@ -130,7 +132,7 @@ def test_an_empty_memory_exports(store):
 
 def test_clean_joins_surrogate_pairs_and_replaces_lone_surrogates_with_fffd():
     assert export.clean("plain 日本") == "plain 日本"
-    assert export.clean("a😀b") == "a\U0001f600b"  # a pair stored as two code points (2.x narrow builds)
+    assert export.clean("a\ud83d\ude00b") == "a\U0001f600b"  # a pair stored as two code points (2.x narrow builds)
     assert export.clean("a\ud83db") == "a�b"  # lone high
     assert export.clean("a\ude00b") == "a�b"  # lone low
     assert export.clean("\ude00\ud83d") == "��"  # wrong order is not a pair
@@ -139,7 +141,7 @@ def test_clean_joins_surrogate_pairs_and_replaces_lone_surrogates_with_fffd():
 
 def test_exports_hold_no_lone_surrogates_and_still_parse(store):
     memory = seed_memory(store, name="n\ud800ame", creator="c\udc00")
-    add(store, memory, "lone\ud800 high", "tr\udfffans", context="pair😀")
+    add(store, memory, "lone\ud800 high", "tr\udfffans", context="pair\ud83d\ude00")
     felix = export.felix_xml(store, memory.id)
     root = ET.fromstring(felix[0])
     assert "\ud800" not in felix[1] and felix[1].startswith("n�ame")
@@ -263,3 +265,87 @@ def test_a_time_the_platform_cannot_convert_is_written_as_utc(monkeypatch):
 
     monkeypatch.undo()
     assert export.to_date(Unconvertible(1969, 7, 20, 20, 17, 40, tzinfo=UTC)) == "1969/07/20 20:17:40"
+
+
+# ---------------------------------------------------------------------------- control characters, creators, names
+
+NASTY = "".join(chr(c) for c in [*range(1, 32), 127]) + "\ufffe\uffff\ud800\udc00x\udfff"
+
+
+def test_every_export_is_well_formed_whatever_characters_the_data_holds(store):
+    memory = seed_memory(store, name=NASTY[:40], creator=NASTY)
+    add(store, memory, NASTY, NASTY, context=NASTY, created_by=NASTY, modified_by=NASTY)
+    ET.fromstring(export.felix_xml(store, memory.id)[0])
+    tmx_data, _ = export.tmx(store, memory.id)
+    ET.fromstring(tmx_data)
+    assert validator.validate_data(tmx_data)
+    archive = zipfile.ZipFile(io.BytesIO(export.all_zip(store)))
+    for name in archive.namelist():
+        ET.fromstring(archive.read(name))
+
+
+def test_felix_xml_writes_control_characters_as_felix_does(store):
+    """Felix's writer (data_converter.cpp ``init_char_conversion``) writes characters 1-31 and 127 as
+    literal ``&#N;`` text, and its reader doesn't decode them. LF and CR stay real here: both are legal."""
+    memory = seed_memory(store)
+    add(store, memory, "a\x0bb\x0cc\x0ed\x1fe\x7ff\tg\nh", "t")
+    root = ET.fromstring(export.felix_xml(store, memory.id)[0])
+    source = [mem_parser.record_fields(r) for r in mem_parser.get_records(root)][-1]["source"]
+    assert source == "a&#11;b&#12;c&#14;d&#31;e&#127;f&#9;g\nh"
+
+
+def test_tmx_keeps_tab_and_line_breaks_real_and_writes_the_other_controls_as_text(store):
+    memory = seed_memory(store)
+    add(store, memory, "a\tb\nc\x01d\x0be\x7ff", "x\r\ny")
+    root = ET.fromstring(export.tmx(store, memory.id)[0])
+    segs = [seg.text for seg in root.iter("seg")][-2:]
+    assert segs == ["a\tb\nc&#1;d&#11;e&#127;f", "x\ny"]  # a parser reads CR LF as LF
+
+
+def test_felix_xml_has_creator_and_modified_by_after_ref_count(store):
+    memory = seed_memory(store)
+    add(store, memory, "s", "t", created_by="A & <B>", modified_by="")
+    root = ET.fromstring(export.felix_xml(store, memory.id)[0])
+    first, *_, last = list(root.iter("record"))
+    assert [e.tag for e in first] == ["id", "source", "trans", "context", "date_created", "last_modified",
+                                      "reliability", "validated", "ref_count", "creator", "modified_by"]  # fmt: skip
+    assert (first.findtext("creator"), first.findtext("modified_by")) == ("ann", "bob")
+    assert last.findtext("creator") == "A & <B>" and last.find("modified_by") is None  # empty: omitted, as Felix does
+    assert mem_parser.record_fields(mem_parser.e2d(last))["created_by"] == "A & <B>"
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("con", "_con.ftm"), ("CON", "_CON.ftm"), ("Aux", "_Aux.ftm"), ("nul", "_nul.ftm"), ("prn", "_prn.ftm"),
+    ("COM1", "_COM1.ftm"), ("com9", "_com9.ftm"), ("LPT3", "_LPT3.ftm"), ("lpt0", "lpt0.ftm"),
+    ("COM10", "COM10.ftm"), ("console", "console.ftm"), ("con.txt", "_con.ftm"), ("my con", "my_con.ftm"),
+])  # fmt: skip
+def test_reserved_windows_names_get_a_prefix(store, name, expected):
+    memory = store.create_memory({"name": name, "memtype": "m", "source_language": "EN", "target_language": "FR"})
+    assert export.felix_xml(store, memory.id)[1] == expected
+    assert zipfile.ZipFile(io.BytesIO(export.all_zip(store))).namelist() == [expected]
+    assert export.tmx(store, memory.id)[1] == expected.removesuffix(".ftm") + ".tmx"
+
+
+def test_clean_replaces_the_two_non_characters():
+    assert export.clean("a\ufffeb\uffffc") == "a\ufffdb\ufffdc"
+
+
+def test_replacing_characters_logs_a_warning_naming_the_memory_and_record(store, caplog):
+    memory = seed_memory(store)
+    record = add(store, memory, "lone\ud800", "fine", context="c\uffff")
+    with caplog.at_level("WARNING", logger="memoryserves.export"):
+        export.felix_xml(store, memory.id)
+    (entry,) = [r for r in caplog.records if r.name == "memoryserves.export"]
+    assert entry.levelname == "WARNING"
+    text = entry.getMessage()
+    assert f"memory {memory.id}" in text and f"record {record.id}" in text
+    assert "source" in text and "context" in text and "trans" not in text
+
+
+def test_nothing_is_logged_when_nothing_is_replaced(store, caplog):
+    memory = seed_memory(store)
+    add(store, memory, "pair\ud83d\ude00", "ok")  # a joined pair loses nothing
+    with caplog.at_level("WARNING", logger="memoryserves.export"):
+        export.felix_xml(store, memory.id)
+        export.tmx(store, memory.id)
+    assert caplog.records == []
