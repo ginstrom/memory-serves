@@ -121,6 +121,24 @@ def test_run_adds_icon_and_pumps_messages(tmp_path):
     gui.PumpMessages.assert_called_once()
 
 
+def test_the_window_has_the_class_and_title_the_installer_looks_for():
+    # packaging/MemoryServes.iss finds the running tray app with FindWindow(WINDOW_CLASS, WINDOW_TITLE)
+    # and posts WM_CLOSE to it, which is the clean quit (WM_CLOSE -> WM_DESTROY -> on_quit).
+    assert (tray.WINDOW_CLASS, tray.WINDOW_TITLE) == ("MemoryServesTray", "MemoryServesTray")
+    icon, _, _ = make_icon()
+    icon.run()
+    gui = icon.api.gui
+    assert gui.WNDCLASS.return_value.lpszClassName == tray.WINDOW_CLASS
+    assert gui.CreateWindow.call_args.args[1] == tray.WINDOW_TITLE
+
+
+def test_wm_close_is_left_to_the_default_handler_so_the_window_is_destroyed():
+    # The installer's WM_CLOSE only quits if the message map doesn't swallow WM_CLOSE.
+    icon, _, _ = make_icon()
+    assert icon.api.con.WM_CLOSE not in icon.message_map()
+    assert icon.api.con.WM_DESTROY in icon.message_map()
+
+
 def test_missing_icon_file_uses_default_icon():
     icon, _, _ = make_icon()
     icon.run()

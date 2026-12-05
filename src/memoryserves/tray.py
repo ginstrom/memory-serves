@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 
 HOVER_TEXT = "Memory Serves"
 FIRST_ID = 1023
+# The hidden window's class and title. packaging/MemoryServes.iss finds the running tray app with
+# them and posts WM_CLOSE to quit it cleanly, so change them there too (tests/test_installer_script.py).
+WINDOW_CLASS = "MemoryServesTray"
+WINDOW_TITLE = "MemoryServesTray"
 WM_TRAY = 20  # offset from WM_USER of the icon's callback message
 
 
@@ -154,13 +158,13 @@ class TrayIcon:
         gui, con = self.api.gui, self.api.con
         window_class = gui.WNDCLASS()
         window_class.hInstance = gui.GetModuleHandle(None)
-        window_class.lpszClassName = "MemoryServesTray"
+        window_class.lpszClassName = WINDOW_CLASS
         window_class.style = con.CS_VREDRAW | con.CS_HREDRAW
         window_class.hCursor = gui.LoadCursor(0, con.IDC_ARROW)
         window_class.hbrBackground = con.COLOR_WINDOW
         window_class.lpfnWndProc = self.message_map()
         atom = gui.RegisterClass(window_class)
-        self.hwnd = gui.CreateWindow(atom, "MemoryServesTray", con.WS_OVERLAPPED | con.WS_SYSMENU,
+        self.hwnd = gui.CreateWindow(atom, WINDOW_TITLE, con.WS_OVERLAPPED | con.WS_SYSMENU,
                                      0, 0, con.CW_USEDEFAULT, con.CW_USEDEFAULT, 0, 0,
                                      window_class.hInstance, None)
         gui.UpdateWindow(self.hwnd)
