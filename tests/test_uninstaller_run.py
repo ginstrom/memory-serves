@@ -111,7 +111,7 @@ def isolated(text: str, name: str, folder: Path, *, can_kill: bool = True, can_l
     # A name added to the script later must be replaced here too, before anything runs. Messages to
     # the user (sentences) may name the program.
     for literal in re.findall(r"'([^'\n]*)'", re.sub(r"\{ .*?\}", "", text, flags=re.DOTALL)):
-        real_name = "memoryserves" in literal.lower() and not literal.endswith(".")
+        real_name = re.search("memory ?serves", literal, re.IGNORECASE) and not literal.endswith(".")
         assert not real_name and "appdata}" not in literal, f"replace {literal!r} in this test: it is a real name"
     return text
 
@@ -252,7 +252,8 @@ def test_after_that_failure_uninstalling_again_works(outcomes, case):
 # ------------------------------------------------------------------------------ this file's own safety
 
 
-@pytest.mark.parametrize("added", [r"'memoryserves-new.exe'", r"'{localappdata}\Other'", r"'/F /IM memoryserves.exe'"])
+@pytest.mark.parametrize("added", [r"'memoryserves-new.exe'", r"'{localappdata}\Other'", r"'/F /IM memoryserves.exe'",
+                                   r"'Uninstall\Memory Serves_is1'"])  # fmt: skip
 def test_a_real_name_added_to_the_script_is_refused(tmp_path, added):
     with pytest.raises(AssertionError, match="real name"):
         isolated(shipped_code() + f"\nconst Added = {added};\n", "mstest", tmp_path)

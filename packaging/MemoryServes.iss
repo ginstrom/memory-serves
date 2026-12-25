@@ -192,7 +192,8 @@ begin
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
 end;
 
-{ True when the program file in the install folder can't be opened for writing, as while it runs. }
+{ True when the program file in the install folder can't be opened for writing, as while it runs.
+  A read-only file counts too: better to stop with a message than to go on over a running server. }
 function IsInUse(const ImageName: String): Boolean;
 var
   Stream: TFileStream;
@@ -209,12 +210,21 @@ end;
 
 { "Not listed" is only believed when tasklist works, which it shows by listing itself. If it is
   missing or blocked, look at the program file instead of taking the program for stopped. }
+var
+  TasklistWorks: Boolean;  { remembered: each look takes a noticeable part of a second }
+
 function IsRunning(const ImageName: String): Boolean;
 begin
   Result := IsListed(ImageName);
-  if not Result then
-    if not IsListed('tasklist.exe') then
+  if Result then
+    TasklistWorks := True
+  else
+  begin
+    if not TasklistWorks then
+      TasklistWorks := IsListed('tasklist.exe');
+    if not TasklistWorks then
       Result := IsInUse(ImageName);
+  end;
 end;
 
 { True when the program has gone, within about Seconds. }
