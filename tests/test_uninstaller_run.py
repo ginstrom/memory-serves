@@ -26,6 +26,7 @@ if sys.platform == "win32":
 ISS = Path(__file__).resolve().parent.parent / "packaging" / "MemoryServes.iss"
 CSC = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
+NO_CURRENT_DIR = "NODEFAULTCURRENTDIRECTORYINEXEPATH"  # os.environ has upper-case names
 SILENT = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
 
 
@@ -126,7 +127,12 @@ def uninstall_case(folder: Path, program: Path, other_find: Path, *, running: bo
     name = "mstest" + uuid.uuid4().hex[:10]
     windows = os.environ["SystemRoot"]
     path = rf"{windows}\System32;{windows}"
-    env = dict(os.environ, PATH=rf"{other_find};{path}" if find_first else path)
+    env = dict(os.environ, PATH=path)
+    env.pop(NO_CURRENT_DIR, None)  # some development shells set it
+    if find_first:
+        # cmd.exe looks in its current folder first, which here is the system folder, so another
+        # find.exe on PATH is only found when this variable turns that off.
+        env.update({"PATH": rf"{other_find};{path}", NO_CURRENT_DIR: "1"})
     folder.mkdir()
     app = folder / "app"
     script = folder / "test.iss"

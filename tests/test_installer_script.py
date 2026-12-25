@@ -195,9 +195,10 @@ def test_both_could_not_stop_messages_name_both_programs():
 
 
 def test_windows_tools_are_named_by_full_path():
-    # Git's or Cygwin's find.exe earlier on PATH made every program look stopped.
+    # With NoDefaultCurrentDirectoryInExePath set, Git's or Cygwin's find.exe earlier on PATH made
+    # every program look stopped.
     is_listed = code().split("function IsListed(")[1].split("\nend;")[0]
-    commands = "".join(line for line in is_listed.splitlines() if "{ find.exe" not in line)
+    commands = re.sub(r"\{ .*?\}", "", is_listed, flags=re.DOTALL)  # without the comments
     for tool in ("cmd.exe", "tasklist.exe", "find.exe"):
         assert commands.count(tool) == commands.count("{sys}\\" + tool) == 1
 

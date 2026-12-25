@@ -184,8 +184,10 @@ function IsListed(const ImageName: String): Boolean;
 var
   ResultCode: Integer;
 begin
-  { find.exe exits 0 when tasklist's output names the program. Full paths: another find.exe (Git's,
-    Cygwin's) may come first on PATH, and then every program would look stopped. }
+  { find.exe exits 0 when tasklist's output names the program. Full paths: where
+    NoDefaultCurrentDirectoryInExePath is set, cmd.exe skips its current folder (the system folder
+    here), and another find.exe (Git's, Cygwin's) may come first on PATH. Then every program would
+    look stopped. }
   Result := Exec(ExpandConstant('{sys}\cmd.exe'),
     ExpandConstant('/C {sys}\tasklist.exe /NH /FI "IMAGENAME eq ') + ImageName +
     ExpandConstant('" | {sys}\find.exe /I "') + ImageName + '" >nul',
