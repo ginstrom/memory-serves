@@ -184,9 +184,11 @@ function IsRunning(const ImageName: String): Boolean;
 var
   ResultCode: Integer;
 begin
-  { find.exe exits 0 when tasklist's output names the program. }
+  { find.exe exits 0 when tasklist's output names the program. Full paths: another find.exe (Git's,
+    Cygwin's) may come first on PATH, and then every program would look stopped. }
   Result := Exec(ExpandConstant('{sys}\cmd.exe'),
-    '/C tasklist.exe /NH /FI "IMAGENAME eq ' + ImageName + '" | find.exe /I "' + ImageName + '" >nul',
+    ExpandConstant('/C {sys}\tasklist.exe /NH /FI "IMAGENAME eq ') + ImageName +
+    ExpandConstant('" | {sys}\find.exe /I "') + ImageName + '" >nul',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
 end;
 
@@ -273,7 +275,12 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     if not StopMemoryServes then
-      SuppressibleMsgBox('Memory Serves is still running, so some of its files may be left behind. Quit it and uninstall again.', mbError, MB_OK, IDOK);
+    begin
+      SuppressibleMsgBox('The uninstaller could not stop Memory Serves, so nothing was removed. Quit it from its tray icon, or end memoryserves.exe in Task Manager, and uninstall again.', mbError, MB_OK, IDOK);
+      { Nothing has been removed yet. Going on would leave the files in use, drop the uninstall
+        entry and still exit with 0; this exits with 1 and keeps the entry for another try. }
+      Abort;
+    end;
     if FileExists(LegacySettings) then
     begin
       ForceDirectories(ExtractFileDir(SettingsBackup));

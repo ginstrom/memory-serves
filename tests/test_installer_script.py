@@ -181,6 +181,21 @@ def test_a_program_that_does_not_quit_is_force_killed_and_a_survivor_stops_the_i
     assert "Result :=" in text.split("function PrepareToInstall(")[1].split("end;")[0]
 
 
+def test_a_survivor_stops_the_uninstall_before_anything_is_removed():
+    # memory-serves #1. tests/test_uninstaller_run.py runs this for real where Inno Setup is installed.
+    step = code().split("procedure CurUninstallStepChanged(")[1]
+    failed = step.split("if not StopMemoryServes then")[1].split("if FileExists(LegacySettings)")[0]
+    assert "SuppressibleMsgBox(" in failed and "Abort;" in failed
+
+
+def test_windows_tools_are_named_by_full_path():
+    # Git's or Cygwin's find.exe earlier on PATH made every program look stopped.
+    is_running = code().split("function IsRunning(")[1].split("\nend;")[0]
+    commands = "".join(line for line in is_running.splitlines() if "{ find.exe" not in line)
+    for tool in ("cmd.exe", "tasklist.exe", "find.exe"):
+        assert commands.count(tool) == commands.count("{sys}\\" + tool) == 1
+
+
 def test_uninstalling_3_0_leaves_2_1_3s_settings_cfg_alone():
     # The merged uninstall log lists 2.1.3's files, settings.cfg among them (step 13, F3).
     text = code()
