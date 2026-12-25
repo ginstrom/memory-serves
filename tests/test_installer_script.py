@@ -188,10 +188,16 @@ def test_a_survivor_stops_the_uninstall_before_anything_is_removed():
     assert "SuppressibleMsgBox(" in failed and "Abort;" in failed
 
 
+def test_both_could_not_stop_messages_name_both_programs():
+    messages = [line for line in code().splitlines() if "could not stop Memory Serves" in line]
+    assert len(messages) == 2
+    assert all("memoryserves.exe" in line and "memoryserves-cli.exe" in line for line in messages)
+
+
 def test_windows_tools_are_named_by_full_path():
     # Git's or Cygwin's find.exe earlier on PATH made every program look stopped.
-    is_running = code().split("function IsRunning(")[1].split("\nend;")[0]
-    commands = "".join(line for line in is_running.splitlines() if "{ find.exe" not in line)
+    is_listed = code().split("function IsListed(")[1].split("\nend;")[0]
+    commands = "".join(line for line in is_listed.splitlines() if "{ find.exe" not in line)
     for tool in ("cmd.exe", "tasklist.exe", "find.exe"):
         assert commands.count(tool) == commands.count("{sys}\\" + tool) == 1
 

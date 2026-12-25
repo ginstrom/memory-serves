@@ -180,7 +180,7 @@ const
 function FindWindowW(lpClassName, lpWindowName: String): LongInt; external 'FindWindowW@user32.dll stdcall';
 function PostMessageW(hWnd: LongInt; Msg: LongInt; wParam: LongInt; lParam: LongInt): LongInt; external 'PostMessageW@user32.dll stdcall';
 
-function IsRunning(const ImageName: String): Boolean;
+function IsListed(const ImageName: String): Boolean;
 var
   ResultCode: Integer;
 begin
@@ -190,6 +190,31 @@ begin
     ExpandConstant('/C {sys}\tasklist.exe /NH /FI "IMAGENAME eq ') + ImageName +
     ExpandConstant('" | {sys}\find.exe /I "') + ImageName + '" >nul',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+end;
+
+{ True when the program file in the install folder can't be opened for writing, as while it runs. }
+function IsInUse(const ImageName: String): Boolean;
+var
+  Stream: TFileStream;
+begin
+  Result := False;
+  if FileExists(ExpandConstant('{app}\') + ImageName) then
+  try
+    Stream := TFileStream.Create(ExpandConstant('{app}\') + ImageName, fmOpenReadWrite or fmShareDenyNone);
+    Stream.Free;
+  except
+    Result := True;
+  end;
+end;
+
+{ "Not listed" is only believed when tasklist works, which it shows by listing itself. If it is
+  missing or blocked, look at the program file instead of taking the program for stopped. }
+function IsRunning(const ImageName: String): Boolean;
+begin
+  Result := IsListed(ImageName);
+  if not Result then
+    if not IsListed('tasklist.exe') then
+      Result := IsInUse(ImageName);
 end;
 
 { True when the program has gone, within about Seconds. }
@@ -253,7 +278,7 @@ begin
   Result := '';
   Is2xInstall := FileExists(ExpandConstant('{app}\python27.dll')) or FileExists(ExpandConstant('{app}\library.zip'));
   if not StopMemoryServes then
-    Result := 'Setup could not stop Memory Serves. Quit it from its tray icon, or end memoryserves.exe in Task Manager, and run Setup again.';
+    Result := 'Setup could not stop Memory Serves. Quit it from its tray icon, or end memoryserves.exe and memoryserves-cli.exe in Task Manager, and run Setup again.';
 end;
 
 { The uninstall log is shared with 2.1.3 (see the top of this file), so the uninstaller deletes
@@ -276,7 +301,7 @@ begin
   begin
     if not StopMemoryServes then
     begin
-      SuppressibleMsgBox('The uninstaller could not stop Memory Serves, so nothing was removed. Quit it from its tray icon, or end memoryserves.exe in Task Manager, and uninstall again.', mbError, MB_OK, IDOK);
+      SuppressibleMsgBox('The uninstaller could not stop Memory Serves, so nothing was removed. Quit it from its tray icon, or end memoryserves.exe and memoryserves-cli.exe in Task Manager, and uninstall again.', mbError, MB_OK, IDOK);
       { Nothing has been removed yet. Going on would leave the files in use, drop the uninstall
         entry and still exit with 0; this exits with 1 and keeps the entry for another try. }
       Abort;
