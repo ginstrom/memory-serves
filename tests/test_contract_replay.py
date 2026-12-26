@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from memoryserves import auth
+from memoryserves import __version__, auth
 from memoryserves.store import Store
 
 CONTRACT = Path(__file__).resolve().parents[1] / "fixtures" / "contract"
@@ -134,6 +134,10 @@ def test_contract_replay(app_client):
         assert response.status == expected["status"], (path.name, response.text)
         assert response.header("Content-Type").startswith("application/json"), path.name
         actual = json.loads(response.body) if response.body else None
+        if exchange["name"] == "info":
+            # The fixtures are pinned by felix-cat, so a server release that leaves the API alone
+            # leaves them alone too: they keep the version they were made with.
+            expected["body"]["version"] = __version__
         problems = matches(expected["body"], actual)
         assert not problems, (path.name, problems)
         if exchange["name"] == "login-ok":
