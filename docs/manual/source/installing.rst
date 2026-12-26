@@ -26,7 +26,7 @@ The installer needs administrator rights. It puts the program in ``Program Files
 
 		netsh advfirewall firewall add rule name="Memory Serves (port n)" dir=in action=allow protocol=TCP localport=<n> profile=private
 
-If Memory Serves is running, the installer and the uninstaller close **every** running copy first, for all signed-in users: Memory Serves 3 is asked to quit the way its tray icon's **Quit** does, and anything that does not exit is ended. A running 2.1.3 can't be asked, so it is ended too. Save your work in the web pages first.
+If Memory Serves is running, the installer and the uninstaller close **every** running copy first, for all signed-in users: Memory Serves 3 is asked to quit the way its tray icon's **Quit** does, and anything that does not exit is ended. A running 2.1.3 can't be asked, so it is ended too. If a copy can't be ended, the installer or uninstaller stops with an error and changes nothing; quit Memory Serves yourself and run it again. Save your work in the web pages first.
 
 The uninstaller removes the "Memory Serves" firewall rule, and the startup shortcut with the program. It **never deletes your data**.
 

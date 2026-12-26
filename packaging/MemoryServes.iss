@@ -180,14 +180,53 @@ const
 function FindWindowW(lpClassName, lpWindowName: String): LongInt; external 'FindWindowW@user32.dll stdcall';
 function PostMessageW(hWnd: LongInt; Msg: LongInt; wParam: LongInt; lParam: LongInt): LongInt; external 'PostMessageW@user32.dll stdcall';
 
-function IsRunning(const ImageName: String): Boolean;
+function IsListed(const ImageName: String): Boolean;
 var
   ResultCode: Integer;
 begin
-  { find.exe exits 0 when tasklist's output names the program. }
+  { find.exe exits 0 when tasklist's output names the program. Full paths: where
+    NoDefaultCurrentDirectoryInExePath is set, cmd.exe skips its current folder (the system folder
+    here), and another find.exe (Git's, Cygwin's) may come first on PATH. Then every program would
+    look stopped. }
   Result := Exec(ExpandConstant('{sys}\cmd.exe'),
-    '/C tasklist.exe /NH /FI "IMAGENAME eq ' + ImageName + '" | find.exe /I "' + ImageName + '" >nul',
+    ExpandConstant('/C {sys}\tasklist.exe /NH /FI "IMAGENAME eq ') + ImageName +
+    ExpandConstant('" | {sys}\find.exe /I "') + ImageName + '" >nul',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+end;
+
+{ True when the program file in the install folder can't be opened for writing, as while it runs.
+  A read-only file counts too: better to stop with a message than to go on over a running server. }
+function IsInUse(const ImageName: String): Boolean;
+var
+  Stream: TFileStream;
+begin
+  Result := False;
+  if FileExists(ExpandConstant('{app}\') + ImageName) then
+  try
+    Stream := TFileStream.Create(ExpandConstant('{app}\') + ImageName, fmOpenReadWrite or fmShareDenyNone);
+    Stream.Free;
+  except
+    Result := True;
+  end;
+end;
+
+{ "Not listed" is only believed when tasklist works, which it shows by listing itself. If it is
+  missing or blocked, look at the program file instead of taking the program for stopped. }
+var
+  TasklistWorks: Boolean;  { remembered: each look takes a noticeable part of a second }
+
+function IsRunning(const ImageName: String): Boolean;
+begin
+  Result := IsListed(ImageName);
+  if Result then
+    TasklistWorks := True
+  else
+  begin
+    if not TasklistWorks then
+      TasklistWorks := IsListed('tasklist.exe');
+    if not TasklistWorks then
+      Result := IsInUse(ImageName);
+  end;
 end;
 
 { True when the program has gone, within about Seconds. }
@@ -251,7 +290,7 @@ begin
   Result := '';
   Is2xInstall := FileExists(ExpandConstant('{app}\python27.dll')) or FileExists(ExpandConstant('{app}\library.zip'));
   if not StopMemoryServes then
-    Result := 'Setup could not stop Memory Serves. Quit it from its tray icon, or end memoryserves.exe in Task Manager, and run Setup again.';
+    Result := 'Setup could not stop Memory Serves. Quit it from its tray icon, or end memoryserves.exe and memoryserves-cli.exe in Task Manager, and run Setup again.';
 end;
 
 { The uninstall log is shared with 2.1.3 (see the top of this file), so the uninstaller deletes
@@ -273,7 +312,12 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     if not StopMemoryServes then
-      SuppressibleMsgBox('Memory Serves is still running, so some of its files may be left behind. Quit it and uninstall again.', mbError, MB_OK, IDOK);
+    begin
+      SuppressibleMsgBox('The uninstaller could not stop Memory Serves, so nothing was removed. Quit it from its tray icon, or end memoryserves.exe and memoryserves-cli.exe in Task Manager, and uninstall again.', mbError, MB_OK, IDOK);
+      { Nothing has been removed yet. Going on would leave the files in use, drop the uninstall
+        entry and still exit with 0; this exits with 1 and keeps the entry for another try. }
+      Abort;
+    end;
     if FileExists(LegacySettings) then
     begin
       ForceDirectories(ExtractFileDir(SettingsBackup));
