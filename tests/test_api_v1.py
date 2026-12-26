@@ -10,7 +10,7 @@ import logging
 import cherrypy
 import pytest
 
-from memoryserves import auth
+from memoryserves import __version__, auth
 from memoryserves.api_v1 import GONE_MESSAGE, IMPORT_FAILED
 
 V1 = "/api/v1"
@@ -79,7 +79,7 @@ def test_info(api, store):
     assert response.status == 200
     assert response.header("Content-Type") == "application/json; charset=utf-8"
     assert response.json == {
-        "product": "Memory Serves", "version": "3.0.0", "api_version": 1,
+        "product": "Memory Serves", "version": __version__, "api_version": 1,
         "normalize": {"case": True, "width": True, "hira": True},
         "one_trans_per_source": False, "max_results": 20,
     }  # fmt: skip
